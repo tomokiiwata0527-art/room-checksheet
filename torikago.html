@@ -188,7 +188,7 @@ table.grid td.l,table.grid th.l{text-align:left}
    ・職員ログインは既存アプリの site_config/staff（氏名・PIN）をそのまま参照
    ・工程はIDで保存するため、将来工程を追加・並べ替えても既存データは壊れない
    ========================================================= */
-const APP_VERSION = 'tk-v7-2026.12.14';
+const APP_VERSION = 'tk-v9-2026.12.14';
 const SITE_NAME = '京王多摩川開発B棟';
 
 const USE_FIREBASE = true;
@@ -210,12 +210,12 @@ const LIBS = {
 // 工程マスタ（id は保存キー。表示名・色・並び順は自由に変更可）
 const PROCESSES = [
   {id:'urethane', name:'断熱ウレタン', short:'ウレタン', color:'#eab308'},
-  {id:'ub',       name:'UB',          short:'UB',      color:'#0ea5e9'},
+  {id:'ub',       name:'UB据付',       short:'UB据付',  color:'#0ea5e9'},
   {id:'lgs',      name:'LGS',         short:'LGS',     color:'#6366f1'},
   {id:'fixture',  name:'設備器具付け',  short:'器具付',   color:'#14b8a6'},
   {id:'board',    name:'ボード',       short:'ボード',   color:'#f97316'},
   {id:'flooring', name:'フローリング',  short:'床',      color:'#a16207'},
-  {id:'entrance', name:'玄関',         short:'玄関',    color:'#db2777'},
+  {id:'entrance', name:'玄関扉',       short:'玄関扉',  color:'#db2777'},
   {id:'cleaning', name:'クリーニング',  short:'清掃',    color:'#16a34a'},
 ];
 const PMAP = Object.fromEntries(PROCESSES.map((p,i)=>[p.id,{...p,idx:i}]));
