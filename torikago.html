@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>鳥かご表 進捗管理｜京王多摩川開発B棟</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<style>
+:root{--bg:#f3f5f8;--card:#fff;--ink:#1f2937;--sub:#6b7280;--line:#d6dbe3;--accent:#1d4ed8;--ok:#16a34a;--warn:#dc2626}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;font-size:14px}
+button{font:inherit;cursor:pointer}
+header{position:sticky;top:0;z-index:30;background:#0f172a;color:#fff;padding:8px 12px;display:flex;align-items:center;gap:10px}
+header h1{font-size:15px;margin:0;font-weight:700;line-height:1.25}
+header h1 small{display:block;font-size:11px;font-weight:400;color:#cbd5e1}
+header .sp{flex:1}
+.badge{font-size:11px;padding:3px 8px;border-radius:99px;background:#334155;white-space:nowrap}
+.badge.ok{background:#166534}.badge.ng{background:#b45309}
+#userBtn{background:#fff;color:#0f172a;border:0;border-radius:6px;padding:6px 10px;font-weight:700;white-space:nowrap}
+#toolbar{position:sticky;top:48px;z-index:20;background:var(--card);border-bottom:1px solid var(--line);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.tab{border:1px solid var(--line);background:#fff;border-radius:6px;padding:5px 12px;font-weight:600}
+.tab.on{background:#0f172a;color:#fff;border-color:#0f172a}
+.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:4px 10px 4px 6px;display:flex;align-items:center;gap:5px;font-size:13px}
+.chip .dot{width:12px;height:12px;border-radius:3px;display:inline-block}
+.chip .pct{font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}
+.chip.on{border-width:2px;font-weight:700;padding:3px 9px 3px 5px}
+.chip.on .pct{color:inherit}
+#bulkToggle{margin-left:auto;border:1px solid var(--accent);color:var(--accent);background:#fff;border-radius:6px;padding:5px 10px;font-weight:700}
+#bulkToggle.on{background:var(--accent);color:#fff}
+#bulkToggle:disabled{opacity:.35;cursor:not-allowed}
+main{padding:10px 10px 140px}
+@media(max-width:700px){#procChips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}#procChips>*{flex:0 0 auto}}
+.headline{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.headline b{font-size:16px}
+.bar{flex:1;min-width:120px;height:10px;background:#e5e7eb;border-radius:99px;overflow:hidden}
+.bar>i{display:block;height:100%}
+.bld{margin-bottom:16px}
+.bld h2{font-size:14px;margin:0 0 6px;display:flex;gap:8px;align-items:baseline}
+.bld h2 small{color:var(--sub);font-weight:400}
+.cage-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;-webkit-overflow-scrolling:touch}
+table.cage{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.cage tr:first-child>*{border-top:0}
+.cage th,.cage td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:0;text-align:center}
+.cage thead th{background:#f8fafc;font-size:11px;color:var(--sub);height:22px;font-weight:600}
+.cage th.fl{position:sticky;left:0;z-index:2;background:#f1f5f9;min-width:44px;font-size:13px;font-weight:700}
+.cage thead th.fl{z-index:3}
+.cage th.fl.sel{cursor:pointer;background:#dbeafe}
+.cage td.void{background:repeating-linear-gradient(45deg,#f8fafc,#f8fafc 4px,#eef2f6 4px,#eef2f6 8px)}
+.cage td.cell{width:58px;min-width:58px;height:50px;cursor:pointer;position:relative;vertical-align:top;background:#fff}
+.cage td.cell .no{font-size:12px;font-weight:700;padding-top:3px}
+.cage td.cell .segs{display:grid;grid-template-columns:repeat(var(--np,7),1fr);gap:1px;margin:4px 4px 0;height:12px}
+.cage td.cell .segs span{background:#e5e7eb;border-radius:1px}
+.cage td.cell .cnt{font-size:10px;color:var(--sub);margin-top:2px}
+.cage td.cell.full{background:#dcfce7}
+.cage td.cell.full .cnt{color:var(--ok);font-weight:700}
+.cage td.cell .dt{font-size:13px;font-weight:700;margin-top:3px}
+.cage td.cell .by{font-size:9px;color:#374151;opacity:.8}
+.cage td.cell.today::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.cage td.cell.picked{outline:3px solid var(--accent);outline-offset:-3px}
+.cage td.tot{min-width:52px;font-size:11px;background:#f8fafc;color:var(--sub);font-weight:600}
+.legend{font-size:11px;color:var(--sub);margin:6px 2px 0;display:flex;gap:12px;flex-wrap:wrap}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--warn);margin-right:3px}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:25;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;padding:9px 0 8px;font-size:11px;color:var(--sub)}
+nav button b{display:block;font-size:18px;line-height:1.2}
+nav button.on{color:var(--accent);font-weight:700}
+#bulkbar{position:fixed;left:0;right:0;bottom:56px;z-index:26;background:#1e3a8a;color:#fff;padding:8px 10px;display:none;gap:8px;align-items:center;flex-wrap:wrap}
+#bulkbar.show{display:flex}
+#bulkbar input{font:inherit;padding:4px 6px;border-radius:4px;border:0}
+#bulkbar button{border:0;border-radius:6px;padding:7px 12px;font-weight:700}
+.b-ok{background:#22c55e;color:#fff}.b-ng{background:#fee2e2;color:#991b1b}.b-sub{background:#334155;color:#fff}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px;overflow-x:auto}
+.card h3{margin:0 0 8px;font-size:14px}
+table.grid{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13px}
+table.grid th,table.grid td{border:1px solid var(--line);padding:5px 6px;text-align:center;white-space:nowrap}
+table.grid th{background:#f8fafc;font-weight:600}
+table.grid td.l,table.grid th.l{text-align:left}
+.mini{display:block;height:5px;background:#e5e7eb;border-radius:99px;margin-top:3px;overflow:hidden}
+.mini>i{display:block;height:100%}
+.log{font-size:13px;border-bottom:1px solid #eef0f3;padding:6px 2px;display:flex;gap:8px}
+.log time{color:var(--sub);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tag{font-size:11px;padding:1px 6px;border-radius:4px;color:#fff;white-space:nowrap}
+#modal{position:fixed;inset:0;z-index:50;background:rgba(15,23,42,.5);display:none;align-items:flex-end;justify-content:center}
+#modal.show{display:flex}
+#modal .sheet{background:#fff;width:100%;max-width:520px;border-radius:14px 14px 0 0;padding:14px 14px calc(16px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+@media(min-width:700px){#modal{align-items:center}#modal .sheet{border-radius:12px}}
+.sheet h3{margin:0 0 2px;font-size:20px}
+.sheet .meta{color:var(--sub);font-size:12px;margin-bottom:10px}
+.prow{display:flex;align-items:center;gap:8px;padding:9px 4px;border-bottom:1px solid #eef0f3}
+.prow .nm{flex:1;font-weight:600}
+.prow .nm small{display:block;font-weight:400;color:var(--sub);font-size:11px}
+.prow input[type=date]{font:inherit;font-size:13px;padding:3px 4px;border:1px solid var(--line);border-radius:4px}
+.prow button{border:0;border-radius:6px;padding:7px 12px;font-weight:700}
+.btn-done{background:var(--ok);color:#fff}
+.btn-undo{background:#f1f5f9;color:#475569;font-size:12px}
+.sheet .foot{display:flex;gap:8px;margin-top:12px}
+.sheet .foot button{flex:1;border:1px solid var(--line);background:#fff;border-radius:8px;padding:10px;font-weight:700}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.field select,.field input{font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:6px}
+.note{font-size:12px;color:var(--sub);background:#f8fafc;border-radius:6px;padding:8px;margin:8px 0}
+#toast{position:fixed;left:50%;bottom:130px;transform:translateX(-50%);background:#111827;color:#fff;padding:9px 14px;border-radius:8px;font-size:13px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
+#toast.show{opacity:.95}
+.ver{font-size:10px;color:#9ca3af;text-align:center;margin-top:20px}
+.print-title{display:none}
+.pv-wrap{overflow:auto;border:1px solid var(--line);border-radius:8px;background:#e5e7eb;padding:10px}
+.print-area{background:#fff;padding:14px 16px;width:max-content;min-width:100%}
+.print-area .print-title{display:block;font-size:16px;font-weight:700;margin-bottom:8px}
+.print-area .cage-wrap{overflow:visible;border-color:#9ca3af}
+.print-area .cage th.fl{position:static}
+.print-area .cage td.cell{cursor:default}
+.print-area .cage td.cell.today::after{display:none}
+.print-area .card{border-color:#9ca3af}
+.print-area,.print-area *{font-variant-numeric:normal}
+.pbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.pbar button{border:0;border-radius:8px;padding:11px 16px;font-weight:700;font-size:15px;flex:1;min-width:110px}
+.p-print{background:#0f172a;color:#fff}.p-pdf{background:#dc2626;color:#fff}.p-jpg{background:#2563eb;color:#fff}
+.card select{font:inherit;padding:6px;border:1px solid var(--line);border-radius:6px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 10px;font-weight:600}
+.btn.pri{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.danger{color:var(--warn);border-color:#fecaca}
+#dlg{position:fixed;inset:0;z-index:80;background:rgba(15,23,42,.55);display:none;align-items:center;justify-content:center;padding:16px}
+#dlg.show{display:flex}
+#dlg .box{background:#fff;border-radius:12px;padding:18px 16px 14px;width:100%;max-width:400px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+#dlg .msg{font-size:15px;line-height:1.6;white-space:pre-wrap;margin-bottom:12px}
+#dlg input{width:100%;font-size:18px;padding:9px;border:1px solid var(--line);border-radius:6px;margin-bottom:12px}
+#dlg .btns{display:flex;gap:8px}
+#dlg .btns button{flex:1;border:0;border-radius:8px;padding:12px;font-weight:700;font-size:15px}
+#dlgNo{background:#f1f5f9;color:#334155}#dlgYes{background:var(--accent);color:#fff}#dlgYes.danger{background:var(--warn)}
+#busy{position:fixed;inset:0;z-index:70;background:rgba(255,255,255,.7);display:none;align-items:center;justify-content:center;font-weight:700;font-size:16px}
+#busy.show{display:flex}
+@media print{
+  header,#toolbar,nav,#bulkbar,#toast,.ver,.no-print,#modal{display:none!important}
+  html,body{background:#fff}
+  main{padding:0}
+  .pv-wrap{overflow:visible;border:0;padding:0;background:#fff}
+  .print-area{padding:0}
+  .bld,.card{break-inside:avoid}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+<style id="pageStyle">@page{size:A3 landscape;margin:8mm}</style>
+</head>
+<body>
+<header>
+  <h1>鳥かご表 進捗管理<small>京王多摩川開発B棟</small></h1>
+  <span class="sp"></span>
+  <span id="backendBadge" class="badge">接続中…</span>
+  <button id="userBtn">ログイン</button>
+</header>
+
+<div id="toolbar">
+  <div class="row" id="bldTabs"></div>
+  <div class="row" id="procChips"></div>
+</div>
+
+<main id="view"></main>
+
+<div id="bulkbar">
+  <span id="bulkCount">選択 0戸</span>
+  <label>完了日 <input type="date" id="bulkDate"></label>
+  <button class="b-ok" id="bulkSet">完了登録</button>
+  <button class="b-ng" id="bulkUnset">取消</button>
+  <button class="b-sub" id="bulkClear">選択解除</button>
+</div>
+
+<nav>
+  <button data-tab="cage" class="on"><b>▦</b>鳥かご表</button>
+  <button data-tab="summary"><b>▤</b>集計</button>
+  <button data-tab="log"><b>☰</b>履歴</button>
+  <button data-tab="csv"><b>⇩</b>CSV</button>
+  <button data-tab="print"><b>⎙</b>印刷</button>
+</nav>
+
+<div id="modal"><div class="sheet" id="sheet"></div></div>
+<div id="toast"></div>
+<div id="busy">出力中…</div>
+<div id="dlg"><div class="box"><div class="msg" id="dlgMsg"></div><input id="dlgInput" inputmode="numeric" autocomplete="off"><div class="btns"><button id="dlgNo">キャンセル</button><button id="dlgYes">OK</button></div></div></div>
+
+<script>
+'use strict';
+/* =========================================================
+   鳥かご表 進捗管理  — 京王多摩川開発B棟
+   ・データは居室チェックアプリと同じ Firebase プロジェクト（room-4a654）の
+     "torikago/" 配下に保存（既存の rooms / site_config には書き込まない）
+   ・職員ログインは既存アプリの site_config/staff（氏名・PIN）をそのまま参照
+   ・工程はIDで保存するため、将来工程を追加・並べ替えても既存データは壊れない
+   ========================================================= */
+const APP_VERSION = 'tk-v7-2026.12.14';
+const SITE_NAME = '京王多摩川開発B棟';
+
+const USE_FIREBASE = true;
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDvvtBu7kKxkQyk6nWehwQhqxhIjpauZHU",
+  authDomain: "room-4a654.firebaseapp.com",
+  databaseURL: "https://room-4a654-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "room-4a654",
+  storageBucket: "room-4a654.firebasestorage.app",
+  messagingSenderId: "1030032214548",
+  appId: "1:1030032214548:web:291c4209e4247114aa3501"
+};
+const ROOT = 'torikago';
+const LIBS = {
+  html2canvas: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
+  jspdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'
+};
+
+// 工程マスタ（id は保存キー。表示名・色・並び順は自由に変更可）
+const PROCESSES = [
+  {id:'urethane', name:'断熱ウレタン', short:'ウレタン', color:'#eab308'},
+  {id:'ub',       name:'UB',          short:'UB',      color:'#0ea5e9'},
+  {id:'lgs',      name:'LGS',         short:'LGS',     color:'#6366f1'},
+  {id:'fixture',  name:'設備器具付け',  short:'器具付',   color:'#14b8a6'},
+  {id:'board',    name:'ボード',       short:'ボード',   color:'#f97316'},
+  {id:'flooring', name:'フローリング',  short:'床',      color:'#a16207'},
+  {id:'entrance', name:'玄関',         short:'玄関',    color:'#db2777'},
+  {id:'cleaning', name:'クリーニング',  short:'清掃',    color:'#16a34a'},
+];
+const PMAP = Object.fromEntries(PROCESSES.map((p,i)=>[p.id,{...p,idx:i}]));
+document.documentElement.style.setProperty('--np', PROCESSES.length);
+const CIRC = ['①','②','③','④','⑤','⑥','⑦','⑧','⑨','⑩'];
+
+const BUILDINGS = ['南棟','北棟','東棟'];
+const ROOMS = [{"no": 301, "floor": "3F", "building": "南棟", "plan": "F16(3LDK)"}, {"no": 302, "floor": "3F", "building": "南棟", "plan": "F9(2LDK)"}, {"no": 303, "floor": "3F", "building": "南棟", "plan": "F10(2LDK)"}, {"no": 304, "floor": "3F", "building": "南棟", "plan": "F9反(2LDK)"}, {"no": 305, "floor": "3F", "building": "南棟", "plan": "F13(3LDK)"}, {"no": 306, "floor": "3F", "building": "南棟", "plan": "F15(3LDK)"}, {"no": 307, "floor": "3F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 308, "floor": "3F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 309, "floor": "3F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 310, "floor": "3F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 311, "floor": "3F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 312, "floor": "3F", "building": "南棟", "plan": "F8(2LDK)"}, {"no": 313, "floor": "3F", "building": "南棟", "plan": "F3"}, {"no": 314, "floor": "3F", "building": "南棟", "plan": "F1標準(1LDK)"}, {"no": 315, "floor": "3F", "building": "南棟", "plan": "F1"}, {"no": 316, "floor": "3F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 317, "floor": "3F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 318, "floor": "3F", "building": "南棟", "plan": "F4(2LDK)"}, {"no": 401, "floor": "4F", "building": "南棟", "plan": "F16(3LDK)"}, {"no": 402, "floor": "4F", "building": "南棟", "plan": "F9(2LDK)"}, {"no": 403, "floor": "4F", "building": "南棟", "plan": "F10(2LDK)"}, {"no": 404, "floor": "4F", "building": "南棟", "plan": "F9反(2LDK)"}, {"no": 405, "floor": "4F", "building": "南棟", "plan": "F13(3LDK)"}, {"no": 406, "floor": "4F", "building": "南棟", "plan": "F15(3LDK)"}, {"no": 407, "floor": "4F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 408, "floor": "4F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 409, "floor": "4F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 410, "floor": "4F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 411, "floor": "4F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 412, "floor": "4F", "building": "南棟", "plan": "F8(2LDK)"}, {"no": 413, "floor": "4F", "building": "南棟", "plan": "F3"}, {"no": 414, "floor": "4F", "building": "南棟", "plan": "F1標準(1LDK)"}, {"no": 415, "floor": "4F", "building": "南棟", "plan": "F1"}, {"no": 416, "floor": "4F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 417, "floor": "4F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 418, "floor": "4F", "building": "南棟", "plan": "F4(2LDK)"}, {"no": 419, "floor": "4F", "building": "北棟", "plan": "S2(1K)"}, {"no": 420, "floor": "4F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 421, "floor": "4F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 422, "floor": "4F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 423, "floor": "4F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 424, "floor": "4F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 425, "floor": "4F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 426, "floor": "4F", "building": "北棟", "plan": "S1b"}, {"no": 427, "floor": "4F", "building": "北棟", "plan": "S1b"}, {"no": 428, "floor": "4F", "building": "北棟", "plan": "S1b"}, {"no": 429, "floor": "4F", "building": "北棟", "plan": "S1b"}, {"no": 430, "floor": "4F", "building": "北棟", "plan": "S1b"}, {"no": 431, "floor": "4F", "building": "北棟", "plan": "S3(1LDK)"}, {"no": 432, "floor": "4F", "building": "北棟", "plan": "S3(1LDK)"}, {"no": 433, "floor": "4F", "building": "東棟", "plan": "F14(3LDK)"}, {"no": 434, "floor": "4F", "building": "東棟", "plan": "F5(3LDK)"}, {"no": 435, "floor": "4F", "building": "東棟", "plan": "F12(3LDK)"}, {"no": 436, "floor": "4F", "building": "東棟", "plan": "F17(3LDK)"}, {"no": 501, "floor": "5F", "building": "南棟", "plan": "F16(3LDK)"}, {"no": 502, "floor": "5F", "building": "南棟", "plan": "F9(2LDK)"}, {"no": 503, "floor": "5F", "building": "南棟", "plan": "F10(2LDK)"}, {"no": 504, "floor": "5F", "building": "南棟", "plan": "F9反(2LDK)"}, {"no": 505, "floor": "5F", "building": "南棟", "plan": "F13(3LDK)"}, {"no": 506, "floor": "5F", "building": "南棟", "plan": "F15(3LDK)"}, {"no": 507, "floor": "5F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 508, "floor": "5F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 509, "floor": "5F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 510, "floor": "5F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 511, "floor": "5F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 512, "floor": "5F", "building": "南棟", "plan": "F8(2LDK)"}, {"no": 513, "floor": "5F", "building": "南棟", "plan": "F3"}, {"no": 514, "floor": "5F", "building": "南棟", "plan": "F1標準(1LDK)"}, {"no": 515, "floor": "5F", "building": "南棟", "plan": "F1"}, {"no": 516, "floor": "5F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 517, "floor": "5F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 518, "floor": "5F", "building": "南棟", "plan": "F4(2LDK)"}, {"no": 519, "floor": "5F", "building": "北棟", "plan": "S2(1K)"}, {"no": 520, "floor": "5F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 521, "floor": "5F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 522, "floor": "5F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 523, "floor": "5F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 524, "floor": "5F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 525, "floor": "5F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 526, "floor": "5F", "building": "北棟", "plan": "S1b"}, {"no": 527, "floor": "5F", "building": "北棟", "plan": "S1b"}, {"no": 528, "floor": "5F", "building": "北棟", "plan": "S1b"}, {"no": 529, "floor": "5F", "building": "北棟", "plan": "S1b"}, {"no": 530, "floor": "5F", "building": "北棟", "plan": "S1b"}, {"no": 531, "floor": "5F", "building": "北棟", "plan": "S3(1LDK)"}, {"no": 532, "floor": "5F", "building": "北棟", "plan": "S3(1LDK)"}, {"no": 533, "floor": "5F", "building": "東棟", "plan": "F14(3LDK)"}, {"no": 534, "floor": "5F", "building": "東棟", "plan": "F5(3LDK)"}, {"no": 535, "floor": "5F", "building": "東棟", "plan": "F12(3LDK)"}, {"no": 536, "floor": "5F", "building": "東棟", "plan": "F17(3LDK)"}, {"no": 601, "floor": "6F", "building": "南棟", "plan": "F16(3LDK)"}, {"no": 602, "floor": "6F", "building": "南棟", "plan": "F9(2LDK)"}, {"no": 603, "floor": "6F", "building": "南棟", "plan": "F10(2LDK)"}, {"no": 604, "floor": "6F", "building": "南棟", "plan": "F9反(2LDK)"}, {"no": 605, "floor": "6F", "building": "南棟", "plan": "F13(3LDK)"}, {"no": 606, "floor": "6F", "building": "南棟", "plan": "F15(3LDK)"}, {"no": 607, "floor": "6F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 608, "floor": "6F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 609, "floor": "6F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 610, "floor": "6F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 611, "floor": "6F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 612, "floor": "6F", "building": "南棟", "plan": "F8(2LDK)"}, {"no": 613, "floor": "6F", "building": "南棟", "plan": "F3"}, {"no": 614, "floor": "6F", "building": "南棟", "plan": "F1標準(1LDK)"}, {"no": 615, "floor": "6F", "building": "南棟", "plan": "F1"}, {"no": 616, "floor": "6F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 617, "floor": "6F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 618, "floor": "6F", "building": "南棟", "plan": "F4(2LDK)"}, {"no": 619, "floor": "6F", "building": "北棟", "plan": "S2(1K)"}, {"no": 620, "floor": "6F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 621, "floor": "6F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 622, "floor": "6F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 623, "floor": "6F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 624, "floor": "6F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 625, "floor": "6F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 626, "floor": "6F", "building": "北棟", "plan": "S1b"}, {"no": 627, "floor": "6F", "building": "北棟", "plan": "S1b"}, {"no": 628, "floor": "6F", "building": "北棟", "plan": "S1b"}, {"no": 629, "floor": "6F", "building": "北棟", "plan": "S1b"}, {"no": 630, "floor": "6F", "building": "北棟", "plan": "S1b"}, {"no": 631, "floor": "6F", "building": "北棟", "plan": "S3(1LDK)"}, {"no": 632, "floor": "6F", "building": "北棟", "plan": "S3(1LDK)"}, {"no": 633, "floor": "6F", "building": "東棟", "plan": "F14(3LDK)"}, {"no": 634, "floor": "6F", "building": "東棟", "plan": "F5(3LDK)"}, {"no": 635, "floor": "6F", "building": "東棟", "plan": "F12t(3LDK)"}, {"no": 701, "floor": "7F", "building": "南棟", "plan": "F16(3LDK)"}, {"no": 702, "floor": "7F", "building": "南棟", "plan": "F9(2LDK)"}, {"no": 703, "floor": "7F", "building": "南棟", "plan": "F10(2LDK)"}, {"no": 704, "floor": "7F", "building": "南棟", "plan": "F9反(2LDK)"}, {"no": 705, "floor": "7F", "building": "南棟", "plan": "F13(3LDK)"}, {"no": 706, "floor": "7F", "building": "南棟", "plan": "F15(3LDK)"}, {"no": 707, "floor": "7F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 708, "floor": "7F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 709, "floor": "7F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 710, "floor": "7F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 711, "floor": "7F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 712, "floor": "7F", "building": "南棟", "plan": "F8(2LDK)"}, {"no": 713, "floor": "7F", "building": "南棟", "plan": "F3"}, {"no": 714, "floor": "7F", "building": "南棟", "plan": "F1標準(1LDK)"}, {"no": 715, "floor": "7F", "building": "南棟", "plan": "F1"}, {"no": 716, "floor": "7F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 717, "floor": "7F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 718, "floor": "7F", "building": "南棟", "plan": "F4(2LDK)"}, {"no": 719, "floor": "7F", "building": "北棟", "plan": "S2(1K)"}, {"no": 720, "floor": "7F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 721, "floor": "7F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 722, "floor": "7F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 723, "floor": "7F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 724, "floor": "7F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 725, "floor": "7F", "building": "北棟", "plan": "S1a(1K)"}, {"no": 726, "floor": "7F", "building": "北棟", "plan": "S1b"}, {"no": 727, "floor": "7F", "building": "北棟", "plan": "S1b"}, {"no": 728, "floor": "7F", "building": "北棟", "plan": "S1b"}, {"no": 729, "floor": "7F", "building": "北棟", "plan": "S1b"}, {"no": 730, "floor": "7F", "building": "北棟", "plan": "S1b"}, {"no": 731, "floor": "7F", "building": "北棟", "plan": "S3(1LDK)"}, {"no": 732, "floor": "7F", "building": "北棟", "plan": "S3(1LDK)"}, {"no": 733, "floor": "7F", "building": "東棟", "plan": "F14(2LDK)"}, {"no": 734, "floor": "7F", "building": "東棟", "plan": "F5t(2LDK)"}, {"no": 801, "floor": "8F", "building": "南棟", "plan": "F16(3LDK)"}, {"no": 802, "floor": "8F", "building": "南棟", "plan": "F9(2LDK)"}, {"no": 803, "floor": "8F", "building": "南棟", "plan": "F10(2LDK)"}, {"no": 804, "floor": "8F", "building": "南棟", "plan": "F9反(2LDK)"}, {"no": 805, "floor": "8F", "building": "南棟", "plan": "F13(3LDK)"}, {"no": 806, "floor": "8F", "building": "南棟", "plan": "F15(3LDK)"}, {"no": 807, "floor": "8F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 808, "floor": "8F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 809, "floor": "8F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 810, "floor": "8F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 811, "floor": "8F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 812, "floor": "8F", "building": "南棟", "plan": "F8(2LDK)"}, {"no": 813, "floor": "8F", "building": "南棟", "plan": "F3"}, {"no": 814, "floor": "8F", "building": "南棟", "plan": "F1標準(1LDK)"}, {"no": 815, "floor": "8F", "building": "南棟", "plan": "F1"}, {"no": 816, "floor": "8F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 817, "floor": "8F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 818, "floor": "8F", "building": "南棟", "plan": "F4(2LDK)"}, {"no": 819, "floor": "8F", "building": "東棟", "plan": "F14t(3LDK)"}, {"no": 901, "floor": "9F", "building": "南棟", "plan": "F16(3LDK)"}, {"no": 902, "floor": "9F", "building": "南棟", "plan": "F9(2LDK)"}, {"no": 903, "floor": "9F", "building": "南棟", "plan": "F10(2LDK)"}, {"no": 904, "floor": "9F", "building": "南棟", "plan": "F9反(2LDK)"}, {"no": 905, "floor": "9F", "building": "南棟", "plan": "F13(3LDK)"}, {"no": 906, "floor": "9F", "building": "南棟", "plan": "F15(3LDK)"}, {"no": 907, "floor": "9F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 908, "floor": "9F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 909, "floor": "9F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 910, "floor": "9F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 911, "floor": "9F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 912, "floor": "9F", "building": "南棟", "plan": "F8(2LDK)"}, {"no": 913, "floor": "9F", "building": "南棟", "plan": "F3"}, {"no": 914, "floor": "9F", "building": "南棟", "plan": "F1標準(1LDK)"}, {"no": 915, "floor": "9F", "building": "南棟", "plan": "F1"}, {"no": 916, "floor": "9F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 917, "floor": "9F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 918, "floor": "9F", "building": "南棟", "plan": "F4(2LDK)"}, {"no": 1001, "floor": "10F", "building": "南棟", "plan": "F16(3LDK)"}, {"no": 1002, "floor": "10F", "building": "南棟", "plan": "F9(2LDK)"}, {"no": 1003, "floor": "10F", "building": "南棟", "plan": "F10(2LDK)"}, {"no": 1004, "floor": "10F", "building": "南棟", "plan": "F9反(2LDK)"}, {"no": 1005, "floor": "10F", "building": "南棟", "plan": "F13(3LDK)"}, {"no": 1006, "floor": "10F", "building": "南棟", "plan": "F15(3LDK)"}, {"no": 1007, "floor": "10F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 1008, "floor": "10F", "building": "南棟", "plan": "F6(2LDK)"}, {"no": 1009, "floor": "10F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 1010, "floor": "10F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 1011, "floor": "10F", "building": "南棟", "plan": "F7(2LDK)"}, {"no": 1012, "floor": "10F", "building": "南棟", "plan": "F8(2LDK)"}, {"no": 1013, "floor": "10F", "building": "南棟", "plan": "F3"}, {"no": 1014, "floor": "10F", "building": "南棟", "plan": "F1標準(1LDK)"}, {"no": 1015, "floor": "10F", "building": "南棟", "plan": "F1"}, {"no": 1016, "floor": "10F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 1017, "floor": "10F", "building": "南棟", "plan": "F2(1LDK)"}, {"no": 1018, "floor": "10F", "building": "南棟", "plan": "F4(2LDK)"}];
+const ROOM_MAP = Object.fromEntries(ROOMS.map(r=>[String(r.no), r]));
+const fnum = f => parseInt(f,10);
+// 鳥かご表での表示列の上書き（号室下2桁と実際の位置が異なる住戸）
+const COL_OVERRIDE = { '819': 33 };
+const colOf = r => COL_OVERRIDE[String(r.no)] ?? (r.no % 100);
+
+// 職員名簿（居室チェックアプリと同じ氏名・PIN）。
+// Firebaseの site_config/staff が読めればそちらを優先し、ここにしかいない職員も追加表示する。
+const FALLBACK_STAFF = [
+  {name:'巣元',   pin:'8225', admin:false},
+  {name:'相蘇',   pin:'8505', admin:false},
+  {name:'南',     pin:'8165', admin:false},
+  {name:'阿部',   pin:'8572', admin:false},
+  {name:'高橋',   pin:'9049', admin:false},
+  {name:'成田',   pin:'8917', admin:false},
+  {name:'佐藤',   pin:'8584', admin:false},
+  {name:'野田',   pin:'9443', admin:false},
+  {name:'遠藤',   pin:'9897', admin:false},
+  {name:'坂田',   pin:'0956', admin:false},
+  {name:'岩田',   pin:'9961', admin:true},
+  {name:'秋元',   pin:'0084', admin:false},
+  {name:'小嶋',   pin:'0677', admin:false},
+  {name:'大波',   pin:'0829', admin:false},
+  {name:'星野',   pin:'0855', admin:false},
+  {name:'宇野',   pin:'0767', admin:false},
+  {name:'小田原', pin:'0774', admin:false},
+  {name:'梅田',   pin:'1410', admin:false},
+  {name:'永田',   pin:'0972', admin:false},
+  {name:'寺田',   pin:'6769', admin:false},
+  {name:'清山',   pin:'1013', admin:false},
+  {name:'榎本',   pin:'1014', admin:false},
+  {name:'上田',   pin:'1650', admin:false},
+  {name:'イ',     pin:'1720', admin:false},
+];
+
+/* ---------- state ---------- */
+let STATUS = {};      // {no: {pid: {d:'YYYY-MM-DD', by:'氏名', at:ms}}}
+let STAFF = [];
+let user = null;
+const ui = { tab:'cage', bld:'全棟', proc:'all', bulk:false, sel:new Set(), modalDate:null, prKind:'cage', prPaper:'a3' };
+try{ user = JSON.parse(localStorage.getItem('tk_user')||'null'); }catch(e){}
+try{ const s = JSON.parse(localStorage.getItem('tk_ui')||'{}'); if(s.bld) ui.bld=s.bld; if(s.proc && (s.proc==='all'||PMAP[s.proc])) ui.proc=s.proc; if(s.prKind) ui.prKind=s.prKind; if(s.prPaper) ui.prPaper=s.prPaper; }catch(e){}
+
+/* ---------- utils ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2,'0');
+function today(){ const d=new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+const md = s => s ? `${+s.slice(5,7)}/${+s.slice(8,10)}` : '';
+function tint(hex, a){ const n=parseInt(hex.slice(1),16); return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`; }
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'), 2600); }
+function saveUi(){ try{ localStorage.setItem('tk_ui', JSON.stringify({bld:ui.bld, proc:ui.proc, prKind:ui.prKind, prPaper:ui.prPaper})); }catch(e){} }
+const isDone = (no,pid) => !!(STATUS[no] && STATUS[no][pid] && STATUS[no][pid].d);
+function roomsIn(bld){ return bld==='全棟' ? ROOMS : ROOMS.filter(r=>r.building===bld); }
+function doneCount(rooms, pid){ return rooms.reduce((a,r)=>a+(isDone(r.no,pid)?1:0),0); }
+const pct = (a,b) => b ? Math.round(a*100/b) : 0;
+
+/* ---------- 確認ダイアログ（LINE等のアプリ内ブラウザでも動くよう、標準confirm/promptは使わない） ---------- */
+function ask(msg, {ok='OK', danger=false, input=false}={}){
+  return new Promise(res=>{
+    const d=$('#dlg'), inp=$('#dlgInput'), yes=$('#dlgYes'), no=$('#dlgNo');
+    $('#dlgMsg').textContent = msg;
+    inp.style.display = input ? '' : 'none'; inp.value = '';
+    yes.textContent = ok; yes.classList.toggle('danger', danger);
+    d.classList.add('show'); if(input) setTimeout(()=>inp.focus(), 50);
+    const done = v => { d.classList.remove('show'); yes.onclick=no.onclick=inp.onkeydown=null; res(v); };
+    yes.onclick = ()=>done(input ? inp.value : true);
+    no.onclick = ()=>done(input ? null : false);
+    inp.onkeydown = e=>{ if(e.key==='Enter') yes.onclick(); };
+  });
+}
+
+/* ---------- storage ---------- */
+const Store = {
+  mode:'local', db:null, listeners:[],
+  async init(){
+    if(USE_FIREBASE && window.firebase){
+      try{
+        firebase.initializeApp(FIREBASE_CONFIG);
+        await firebase.auth().signInAnonymously();
+        this.db = firebase.database();
+        this.mode = 'firebase';
+      }catch(e){ console.error('Firebase接続失敗', e); this.mode='local'; }
+    }
+  },
+  subscribe(cb){
+    if(this.mode==='firebase'){
+      this.db.ref(ROOT+'/status').on('value', s=>cb(s.val()||{}), err=>{
+        console.error(err); toast('読み込み権限がありません（Database Rulesに torikago を追加してください）');
+        setBadge('権限エラー', 'ng');
+      });
+    }else{
+      this.listeners.push(cb);
+      cb(this._local('tk_status', {}));
+    }
+  },
+  _local(k, def){ try{ return JSON.parse(localStorage.getItem(k)) ?? def; }catch(e){ return def; } },
+  // changes: [{no, pid, val|null, act}]
+  async apply(changes){
+    const now = Date.now();
+    const logs = changes.map(c=>({at:now, no:c.no, pid:c.pid, act:c.act, d:c.val?c.val.d:(c.prev||''), by:user.name}));
+    if(this.mode==='firebase'){
+      const up = {};
+      changes.forEach(c=>{ up[`${ROOT}/status/${c.no}/${c.pid}`] = c.val; });
+      logs.forEach(l=>{ up[`${ROOT}/logs/${this.db.ref().push().key}`] = l; });
+      await this.db.ref().update(up);
+    }else{
+      const st = this._local('tk_status', {});
+      changes.forEach(c=>{
+        st[c.no] = st[c.no] || {};
+        if(c.val) st[c.no][c.pid] = c.val; else delete st[c.no][c.pid];
+        if(!Object.keys(st[c.no]).length) delete st[c.no];
+      });
+      localStorage.setItem('tk_status', JSON.stringify(st));
+      const lg = this._local('tk_logs', []).concat(logs).slice(-2000);
+      localStorage.setItem('tk_logs', JSON.stringify(lg));
+      this.listeners.forEach(cb=>cb(st));
+    }
+  },
+  async logs(limit=300){
+    if(this.mode==='firebase'){
+      const s = await this.db.ref(ROOT+'/logs').orderByKey().limitToLast(limit).get();
+      return s.exists()? Object.values(s.val()).reverse() : [];
+    }
+    return this._local('tk_logs', []).slice(-limit).reverse();
+  },
+  _normStaff(v){
+    if(!v) return [];
+    return (Array.isArray(v)? v : Object.values(v)).filter(Boolean)
+      .map(x=> typeof x==='string' ? {name:x, pin:'', admin:false} : {name:x.name, pin:String(x.pin??''), admin:!!x.admin})
+      .filter(x=>x.name);
+  },
+  // 職員名簿はこのアプリ専用（torikago/staff）。初回のみ居室チェックアプリの名簿＋同梱名簿から作成
+  async staff(){
+    if(this.mode==='firebase'){
+      try{
+        const s = await this.db.ref(ROOT+'/staff').get();
+        const cur = this._normStaff(s.val());
+        if(cur.length) return cur;
+        let base = [];
+        try{ base = this._normStaff((await this.db.ref('site_config/staff').get()).val()); }catch(e){}
+        const names = new Set(base.map(x=>x.name));
+        const merged = base.concat(FALLBACK_STAFF.filter(x=>!names.has(x.name)).map(x=>({...x})));
+        await this.saveStaff(merged);
+        return merged;
+      }catch(e){ console.error(e); return FALLBACK_STAFF.map(x=>({...x})); }
+    }
+    const loc = this._normStaff(this._local('tk_staff', null));
+    if(loc.length) return loc;
+    const init = FALLBACK_STAFF.map(x=>({...x}));
+    localStorage.setItem('tk_staff', JSON.stringify(init));
+    return init;
+  },
+  async saveStaff(arr){
+    if(this.mode==='firebase'){ await this.db.ref(ROOT+'/staff').set(arr); return; }
+    localStorage.setItem('tk_staff', JSON.stringify(arr));
+  }
+};
+function setBadge(text, cls){ const b=$('#backendBadge'); b.textContent=text; b.className='badge '+(cls||''); }
+
+/* ---------- write actions ---------- */
+function requireLogin(){ if(!user){ toast('登録・取消には職員ログインが必要です'); openLogin(); return false; } return true; }
+async function setDone(no, pid, d){
+  if(!requireLogin()) return;
+  const prev = STATUS[no]?.[pid];
+  await Store.apply([{no, pid, val:{d, by:user.name, at:Date.now()}, act: prev ? 'edit' : 'set'}]);
+  toast(`${no} ${PMAP[pid].name}：${md(d)} 完了`);
+}
+async function unsetDone(no, pid){
+  if(!requireLogin()) return;
+  const prev = STATUS[no]?.[pid]; if(!prev) return;
+  if(!await ask(`${no}号室「${PMAP[pid].name}」の完了（${md(prev.d)} ${prev.by||''}）を取り消しますか？`, {ok:'取り消す', danger:true})) return;
+  await Store.apply([{no, pid, val:null, act:'unset', prev:prev.d}]);
+  toast(`${no} ${PMAP[pid].name}：取消`);
+}
+
+/* ---------- toolbar ---------- */
+function renderToolbar(){
+  $('#bldTabs').innerHTML = ['全棟',...BUILDINGS].map(b=>
+    `<button class="tab ${ui.bld===b?'on':''}" data-bld="${b}">${b}</button>`).join('');
+  const rooms = roomsIn(ui.bld);
+  const chips = [`<button class="chip ${ui.proc==='all'?'on':''}" data-proc="all"><span class="dot" style="background:conic-gradient(${PROCESSES.map((p,i)=>`${p.color} ${i*100/PROCESSES.length}% ${(i+1)*100/PROCESSES.length}%`).join(',')})"></span>全工程</button>`]
+    .concat(PROCESSES.map((p,i)=>{
+      const c = pct(doneCount(rooms,p.id), rooms.length);
+      const on = ui.proc===p.id;
+      return `<button class="chip ${on?'on':''}" data-proc="${p.id}" style="${on?`border-color:${p.color};background:${tint(p.color,.12)}`:''}"><span class="dot" style="background:${p.color}"></span>${CIRC[i]}${esc(p.name)}<span class="pct">${c}%</span></button>`;
+    }));
+  $('#procChips').innerHTML = chips.join('');
+  $('#bldTabs').insertAdjacentHTML('beforeend', `<button id="bulkToggle" class="${ui.bulk?'on':''}" ${ui.proc==='all'||ui.tab!=='cage'?'disabled':''} title="工程を1つ選ぶと使えます">一括入力${ui.bulk?'中':''}</button>`);
+}
+
+/* ---------- cage view ---------- */
+function cellHTML(r){
+  const no = r.no, st = STATUS[no] || {};
+  const picked = ui.sel.has(String(no)) ? ' picked' : '';
+  if(ui.proc==='all'){
+    const n = PROCESSES.filter(p=>st[p.id]).length;
+    const segs = PROCESSES.map(p=>`<span style="${st[p.id]?`background:${p.color}`:''}"></span>`).join('');
+    const isToday = PROCESSES.some(p=>st[p.id] && st[p.id].d===today());
+    return `<td class="cell${n===PROCESSES.length?' full':''}${isToday?' today':''}${picked}" data-no="${no}" title="${no} ${esc(r.plan)}"><div class="no">${no}</div><div class="segs">${segs}</div><div class="cnt">${n}/${PROCESSES.length}</div></td>`;
+  }
+  const p = PMAP[ui.proc], v = st[p.id];
+  if(v){
+    return `<td class="cell${v.d===today()?' today':''}${picked}" data-no="${no}" style="background:${tint(p.color,.28)}" title="${no} ${esc(p.name)} ${v.d} ${esc(v.by||'')}"><div class="no">${no}</div><div class="dt">${md(v.d)}</div><div class="by">${esc(v.by||'')}</div></td>`;
+  }
+  return `<td class="cell${picked}" data-no="${no}" title="${no} ${esc(r.plan)}"><div class="no">${no}</div></td>`;
+}
+function cageHTML(bld){
+  const rooms = ROOMS.filter(r=>r.building===bld);
+  const floors = [...new Set(rooms.map(r=>fnum(r.floor)))].sort((a,b)=>b-a);
+  const cols = [...new Set(rooms.map(colOf))].sort((a,b)=>a-b);
+  const pos = {}; rooms.forEach(r=>pos[fnum(r.floor)+'-'+colOf(r)] = r);
+  const total = rooms.length;
+  let done, sub;
+  if(ui.proc==='all'){
+    const sum = PROCESSES.reduce((a,p)=>a+doneCount(rooms,p.id),0);
+    done = pct(sum, total*PROCESSES.length); sub = `全工程 平均 ${done}%`;
+  }else{
+    const d = doneCount(rooms, ui.proc); sub = `${PMAP[ui.proc].name} ${d}/${total}戸（${pct(d,total)}%）`;
+  }
+  let h = `<div class="bld"><h2>${bld}<small>${total}戸 ｜ ${sub}</small></h2><div class="cage-wrap" data-bld="${bld}"><table class="cage"><tbody>`;
+  floors.forEach(f=>{
+    const fr = rooms.filter(r=>fnum(r.floor)===f);
+    h += `<tr><th class="fl${ui.bulk?' sel':''}" data-floor="${f}" data-bld="${bld}">${f}F</th>`;
+    cols.forEach(c=>{ const r = pos[f+'-'+c]; h += r ? cellHTML(r) : `<td class="void"></td>`; });
+    let tot;
+    if(ui.proc==='all'){ const s=PROCESSES.reduce((a,p)=>a+doneCount(fr,p.id),0); tot = `${pct(s, fr.length*PROCESSES.length)}%`; }
+    else{ tot = `${doneCount(fr, ui.proc)}/${fr.length}`; }
+    h += `<td class="tot">${tot}</td></tr>`;
+  });
+  return h + `</tbody></table></div></div>`;
+}
+function headHTML(bld){
+  const rooms = roomsIn(bld);
+  if(ui.proc==='all'){
+    const full = rooms.filter(r=>PROCESSES.every(p=>isDone(r.no,p.id))).length;
+    return `<div class="headline"><span>${bld} 全工程完了</span><b>${full}/${rooms.length}戸</b><div class="bar"><i style="width:${pct(full,rooms.length)}%;background:var(--ok)"></i></div><span>${pct(full,rooms.length)}%</span></div>`;
+  }
+  const p = PMAP[ui.proc], d = doneCount(rooms,p.id);
+  const td = rooms.filter(r=>STATUS[r.no]?.[p.id]?.d===today()).length;
+  return `<div class="headline"><span class="tag" style="background:${p.color}">${CIRC[p.idx]}${esc(p.name)}</span><b>${d}/${rooms.length}戸</b><div class="bar"><i style="width:${pct(d,rooms.length)}%;background:${p.color}"></i></div><span>${pct(d,rooms.length)}%</span><span style="color:var(--sub);font-size:12px">本日 +${td}戸</span></div>`;
+}
+function legendHTML(forPrint){
+  if(ui.proc==='all') return `<div class="legend">${PROCESSES.map((p,i)=>`<span><span class="dot" style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${p.color};margin-right:3px"></span>${CIRC[i]}${esc(p.name)}</span>`).join('')}${forPrint?'':'<span><i></i>本日登録あり</span>'}</div>`;
+  return `<div class="legend"><span>セルの数字＝完了日（登録者）</span>${forPrint?'':'<span><i></i>本日登録</span>'}${ui.bulk&&!forPrint?'<span>一括入力中：住戸タップで選択／階をタップでその階を全選択</span>':''}</div>`;
+}
+const procLabel = () => ui.proc==='all' ? '全工程' : PMAP[ui.proc].name;
+function cageDocHTML(bld){
+  const blds = bld==='全棟' ? BUILDINGS : [bld];
+  return `<div class="print-title">${SITE_NAME} 鳥かご表 ｜ ${procLabel()} ｜ ${bld} ｜ ${today()} 現在</div>` + headHTML(bld) + blds.map(cageHTML).join('') + legendHTML(true);
+}
+function renderCage(){
+  const scroll = {}; document.querySelectorAll('.cage-wrap').forEach(w=>scroll[w.dataset.bld]=w.scrollLeft);
+  const blds = ui.bld==='全棟' ? BUILDINGS : [ui.bld];
+  $('#view').innerHTML = headHTML(ui.bld) + blds.map(cageHTML).join('') + legendHTML(false) + `<div class="ver">${APP_VERSION} ／ ${Store.mode==='firebase'?'Firebase共有':'この端末のみ保存'}</div>`;
+  document.querySelectorAll('.cage-wrap').forEach(w=>{ if(scroll[w.dataset.bld]) w.scrollLeft = scroll[w.dataset.bld]; });
+}
+
+/* ---------- room sheet ---------- */
+function openRoom(no){
+  const r = ROOM_MAP[String(no)]; if(!r) return;
+  ui.modalNo = String(no);
+  if(!ui.modalDate) ui.modalDate = today();
+  renderRoom();
+  $('#modal').classList.add('show');
+}
+function renderRoom(){
+  const no = ui.modalNo, r = ROOM_MAP[no], st = STATUS[no] || {};
+  const n = PROCESSES.filter(p=>st[p.id]).length;
+  const dis = user ? '' : 'disabled';
+  let h = `<h3>${no}号室</h3><div class="meta">${r.building} ${r.floor} ／ ${esc(r.plan)} ／ 進捗 ${n}/${PROCESSES.length}</div>`;
+  h += `<div class="prow" style="background:#f8fafc;border-radius:6px"><span class="nm">登録する完了日<small>未完了の工程に「完了」を押すとこの日付で記録</small></span><input type="date" id="mDate" value="${ui.modalDate}"></div>`;
+  PROCESSES.forEach((p,i)=>{
+    const v = st[p.id];
+    h += `<div class="prow"><span class="dot" style="width:12px;height:12px;border-radius:3px;background:${p.color}"></span><span class="nm">${CIRC[i]} ${esc(p.name)}${v?`<small>登録：${esc(v.by||'')}${v.at?' '+new Date(v.at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</small>`:''}</span>`;
+    if(v){
+      h += `<input type="date" value="${v.d}" data-edit="${p.id}" ${dis}><button class="btn-undo" data-unset="${p.id}" ${dis}>取消</button>`;
+    }else{
+      h += `<button class="btn-done" data-set="${p.id}" ${dis}>完了</button>`;
+    }
+    h += `</div>`;
+  });
+  if(!user) h += `<div class="note">閲覧のみです。登録・取消は右上の「ログイン」から職員ログインしてください。</div>`;
+  h += `<div class="foot"><button id="mClose">閉じる</button></div>`;
+  $('#sheet').innerHTML = h;
+}
+function closeModal(){ $('#modal').classList.remove('show'); ui.modalNo = null; }
+
+/* ---------- login ---------- */
+function openLogin(){
+  if(user){
+    $('#sheet').innerHTML = `<h3>${esc(user.name)} さん</h3><div class="meta">ログイン中（この端末に記憶）${user.admin?'／管理者':''}</div>
+      <div class="field"><label>現在のPIN</label><input id="pcOld" type="password" inputmode="numeric" autocomplete="off"></div>
+      <div class="field"><label>新しいPIN（4〜8桁の数字）</label><input id="pcNew" type="password" inputmode="numeric" autocomplete="off"></div>
+      <div class="field"><label>新しいPIN（確認）</label><input id="pcNew2" type="password" inputmode="numeric" autocomplete="off"></div>
+      <div class="foot"><button id="pcGo" style="background:var(--accent);color:#fff;border:0">PINを変更</button></div>
+      ${user.admin?'<div class="foot"><button id="openStaff">👥 職員管理（追加・削除・PINリセット）</button></div>':''}
+      <div class="foot"><button id="logout" style="color:var(--warn)">ログアウト</button><button id="mClose">閉じる</button></div>`;
+  }else{
+    $('#sheet').innerHTML = `<h3>職員ログイン</h3><div class="meta">居室チェックアプリと同じ氏名・PINでログインできます</div>
+      <div class="field"><label>氏名</label><select id="lgName"><option value="">選択してください</option>${STAFF.map(s=>`<option>${esc(s.name)}</option>`).join('')}</select></div>
+      <div class="field"><label>PIN</label><input id="lgPin" type="password" inputmode="numeric" autocomplete="off"></div>
+      ${Store.mode!=='firebase'?'<div class="note">Firebase未接続のため、登録内容・PINはこの端末にのみ保存されます。</div>':''}
+      <div class="foot"><button id="mClose">キャンセル</button><button id="lgGo" style="background:var(--accent);color:#fff;border:0">ログイン</button></div>`;
+  }
+  ui.modalNo = null;
+  $('#modal').classList.add('show');
+}
+function doLogin(){
+  const name = $('#lgName').value, pin = $('#lgPin').value.trim();
+  const s = STAFF.find(x=>x.name===name);
+  if(!s){ toast('氏名を選択してください'); return; }
+  if(s.pin && String(s.pin)!==pin){ toast('PINが違います'); return; }
+  user = {name:s.name, admin:!!s.admin};
+  localStorage.setItem('tk_user', JSON.stringify(user));
+  closeModal(); renderHeader(); render(); toast(`${s.name} さんでログインしました`);
+}
+function renderHeader(){ $('#userBtn').textContent = user ? `👤 ${user.name}` : 'ログイン'; }
+
+/* ---------- bulk ---------- */
+function renderBulkbar(){
+  const show = ui.tab==='cage' && ui.bulk && ui.proc!=='all';
+  $('#bulkbar').classList.toggle('show', show);
+  if(!show) return;
+  $('#bulkCount').textContent = `${PMAP[ui.proc].name}｜選択 ${ui.sel.size}戸`;
+  if(!$('#bulkDate').value) $('#bulkDate').value = today();
+}
+async function bulkSet(){
+  if(!requireLogin()) return;
+  const d = $('#bulkDate').value; if(!d){ toast('完了日を入力してください'); return; }
+  const pid = ui.proc, nos = [...ui.sel];
+  if(!nos.length){ toast('住戸を選択してください'); return; }
+  const targets = nos.filter(no=>!isDone(no,pid));
+  const skip = nos.length - targets.length;
+  if(!targets.length){ toast('選択した住戸はすべて完了済みです'); return; }
+  if(!await ask(`${PMAP[pid].name}を ${targets.length}戸 ${md(d)} 完了で登録します。${skip?`\n（完了済み${skip}戸は日付を変更しません）`:''}`, {ok:'登録する'})) return;
+  const at = Date.now();
+  await Store.apply(targets.map(no=>({no, pid, val:{d, by:user.name, at}, act:'set'})));
+  ui.sel.clear(); render(); toast(`${targets.length}戸を登録しました`);
+}
+async function bulkUnset(){
+  if(!requireLogin()) return;
+  const pid = ui.proc, targets = [...ui.sel].filter(no=>isDone(no,pid));
+  if(!targets.length){ toast('取消対象（完了済み）の住戸がありません'); return; }
+  if(!await ask(`${PMAP[pid].name}の完了を ${targets.length}戸 取り消します。よろしいですか？`, {ok:'取り消す', danger:true})) return;
+  await Store.apply(targets.map(no=>({no, pid, val:null, act:'unset', prev:STATUS[no][pid].d})));
+  ui.sel.clear(); render(); toast(`${targets.length}戸を取り消しました`);
+}
+
+/* ---------- summary ---------- */
+function summaryHTML(){
+  const groups = [...BUILDINGS, '全体'];
+  let h = `<div class="print-title">${SITE_NAME} 工程別 進捗集計 ｜ ${ui.bld} ｜ ${today()} 現在</div>`;
+  h += `<div class="card"><h3>工程別 完了戸数（棟別）</h3><table class="grid"><thead><tr><th class="l">工程</th>${groups.map(g=>`<th>${g}<br><small>${(g==='全体'?ROOMS:roomsIn(g)).length}戸</small></th>`).join('')}</tr></thead><tbody>`;
+  PROCESSES.forEach((p,i)=>{
+    h += `<tr><th class="l"><span class="tag" style="background:${p.color}">${CIRC[i]}</span> ${esc(p.name)}</th>`;
+    groups.forEach(g=>{ const rs = g==='全体'?ROOMS:roomsIn(g); const d=doneCount(rs,p.id), c=pct(d,rs.length);
+      h += `<td>${d}/${rs.length}<br><b>${c}%</b><span class="mini"><i style="width:${c}%;background:${p.color}"></i></span></td>`; });
+    h += `</tr>`;
+  });
+  h += `<tr><th class="l">全工程完了</th>${groups.map(g=>{ const rs=g==='全体'?ROOMS:roomsIn(g); const d=rs.filter(r=>PROCESSES.every(p=>isDone(r.no,p.id))).length; return `<td><b>${d}/${rs.length}</b><br>${pct(d,rs.length)}%</td>`; }).join('')}</tr></tbody></table></div>`;
+
+  // 階別
+  const blds = ui.bld==='全棟' ? BUILDINGS : [ui.bld];
+  blds.forEach(b=>{
+    const rs = roomsIn(b);
+    const floors = [...new Set(rs.map(r=>fnum(r.floor)))].sort((a,b)=>b-a);
+    h += `<div class="card"><h3>${b} 階別</h3><table class="grid"><thead><tr><th>階</th><th>戸数</th>${PROCESSES.map((p,i)=>`<th>${CIRC[i]}${esc(p.short)}</th>`).join('')}</tr></thead><tbody>`;
+    floors.forEach(f=>{
+      const fr = rs.filter(r=>fnum(r.floor)===f);
+      h += `<tr><th>${f}F</th><td>${fr.length}</td>` + PROCESSES.map(p=>{ const d=doneCount(fr,p.id), a=fr.length?d/fr.length:0;
+        return `<td style="background:${tint(p.color, a*.45)}">${d===fr.length?'<b>完</b>':d}</td>`; }).join('') + `</tr>`;
+    });
+    h += `</tbody></table></div>`;
+  });
+
+  // 日別出来高（直近14日）
+  const days = []; for(let i=13;i>=0;i--){ const d=new Date(); d.setDate(d.getDate()-i); days.push(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`); }
+  const cnt = {}; ROOMS.forEach(r=>{ const st=STATUS[r.no]||{}; PROCESSES.forEach(p=>{ const v=st[p.id]; if(v){ cnt[v.d+'|'+p.id]=(cnt[v.d+'|'+p.id]||0)+1; } }); });
+  h += `<div class="card"><h3>日別 出来高（完了日ベース・直近14日）</h3><table class="grid"><thead><tr><th class="l">日付</th>${PROCESSES.map((p,i)=>`<th>${CIRC[i]}${esc(p.short)}</th>`).join('')}<th>計</th></tr></thead><tbody>`;
+  days.slice().reverse().forEach(d=>{
+    const w = '日月火水木金土'[new Date(d).getDay()];
+    let s=0; const tds = PROCESSES.map(p=>{ const c=cnt[d+'|'+p.id]||0; s+=c; return `<td>${c||''}</td>`; }).join('');
+    h += `<tr><th class="l">${md(d)}(${w})</th>${tds}<td><b>${s||''}</b></td></tr>`;
+  });
+  h += `</tbody></table></div>`;
+  return h;
+}
+function renderSummary(){ $('#view').innerHTML = summaryHTML() + `<div class="ver">${APP_VERSION}</div>`; }
+
+/* ---------- print / PDF / JPG ---------- */
+const PAPER = { a3:{w:420,h:297,label:'A3横'}, a4:{w:297,h:210,label:'A4横'} };
+function printDocHTML(){ return ui.prKind==='summary' ? summaryHTML() : cageDocHTML(ui.bld); }
+function renderPrint(){
+  $('#view').innerHTML = `<div class="card no-print">
+    <h3>印刷・PDF・JPG出力</h3>
+    <div class="row">
+      <label>出力内容 <select id="prKind"><option value="cage" ${ui.prKind==='cage'?'selected':''}>鳥かご表</option><option value="summary" ${ui.prKind==='summary'?'selected':''}>集計表</option></select></label>
+      <label>用紙 <select id="prPaper">${Object.entries(PAPER).map(([k,v])=>`<option value="${k}" ${ui.prPaper===k?'selected':''}>${v.label}</option>`).join('')}</select></label>
+    </div>
+    <div class="note">対象の棟・工程は画面上部のタブで切り替えられます（現在：${ui.bld}／${procLabel()}）。PDFは「全棟」の場合、棟ごとに1ページずつ出力します。</div>
+    <div class="pbar"><button class="p-print" id="prPrint">🖨 印刷</button><button class="p-pdf" id="prPdf">PDF保存</button><button class="p-jpg" id="prJpg">JPG保存</button></div>
+  </div>
+  <div class="pv-wrap"><div id="printArea" class="print-area">${printDocHTML()}</div></div>`;
+}
+function setPageStyle(){ const p=PAPER[ui.prPaper]; $('#pageStyle').textContent = `@page{size:${p.w}mm ${p.h}mm;margin:8mm}`; }
+function doPrint(){
+  setPageStyle();
+  const area = $('#printArea'); if(!area) return;
+  const p = PAPER[ui.prPaper];
+  const pageW = (p.w-16) * 96/25.4;               // 印刷可能幅(px)
+  const z = Math.min(1, pageW / area.scrollWidth);
+  area.style.zoom = z;
+  const reset = ()=>{ area.style.zoom=''; window.removeEventListener('afterprint', reset); };
+  window.addEventListener('afterprint', reset);
+  setTimeout(()=>{ window.print(); setTimeout(reset, 1500); }, 50);
+}
+const _libP = {};
+function loadLib(key){
+  if(_libP[key]) return _libP[key];
+  return _libP[key] = new Promise((res,rej)=>{
+    const s=document.createElement('script'); s.src=LIBS[key]; s.onload=()=>res(); s.onerror=()=>{ delete _libP[key]; rej(new Error(key+'の読み込みに失敗')); };
+    document.head.appendChild(s);
+  });
+}
+async function snap(html){
+  const box = document.createElement('div');
+  box.className = 'print-area';
+  box.style.cssText = 'position:fixed;left:-20000px;top:0;';
+  box.innerHTML = html;
+  document.body.appendChild(box);
+  try{
+    await (document.fonts?.ready || Promise.resolve());
+    return await html2canvas(box, {scale:2, backgroundColor:'#ffffff', useCORS:true, logging:false});
+  }finally{ box.remove(); }
+}
+function fileBase(){ return `${ui.prKind==='summary'?'進捗集計':'鳥かご表'}_${SITE_NAME}_${ui.bld}_${ui.prKind==='summary'?'':procLabel()+'_'}${today().replace(/-/g,'')}`; }
+function download(url, name){ const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); }
+async function exportJPG(){
+  $('#busy').classList.add('show');
+  try{
+    await loadLib('html2canvas');
+    const c = await snap(printDocHTML());
+    download(c.toDataURL('image/jpeg', 0.92), fileBase()+'.jpg');
+    toast('JPGを保存しました');
+  }catch(e){ console.error(e); toast('JPG出力に失敗しました：'+e.message); }
+  finally{ $('#busy').classList.remove('show'); }
+}
+async function exportPDF(){
+  $('#busy').classList.add('show');
+  try{
+    await Promise.all([loadLib('html2canvas'), loadLib('jspdf')]);
+    const p = PAPER[ui.prPaper], M = 8;
+    const pages = (ui.prKind==='cage' && ui.bld==='全棟') ? BUILDINGS.map(b=>cageDocHTML(b)) : [printDocHTML()];
+    const pdf = new window.jspdf.jsPDF({orientation:'landscape', unit:'mm', format:[p.w, p.h]});
+    for(let i=0;i<pages.length;i++){
+      const c = await snap(pages[i]);
+      const aw = p.w-2*M, ah = p.h-2*M;
+      const s = Math.min(aw / c.width, ah / c.height);
+      const w = c.width*s, h = c.height*s;
+      if(i>0) pdf.addPage([p.w, p.h], 'landscape');
+      pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', M + (aw-w)/2, M, w, h);
+    }
+    pdf.save(fileBase()+'.pdf');
+    toast(`PDFを保存しました（${pages.length}ページ）`);
+  }catch(e){ console.error(e); toast('PDF出力に失敗しました：'+e.message); }
+  finally{ $('#busy').classList.remove('show'); }
+}
+
+/* ---------- staff (PIN変更・職員管理) ---------- */
+const PIN_RE = /^\d{4,8}$/;
+async function saveStaff(){ await Store.saveStaff(STAFF); }
+async function changeMyPin(){
+  const me = STAFF.find(s=>s.name===user.name); if(!me){ toast('職員名簿に見つかりません'); return; }
+  const o=$('#pcOld').value.trim(), n1=$('#pcNew').value.trim(), n2=$('#pcNew2').value.trim();
+  if(me.pin && o!==String(me.pin)){ toast('現在のPINが違います'); return; }
+  if(!PIN_RE.test(n1)){ toast('新しいPINは4〜8桁の数字にしてください'); return; }
+  if(n1!==n2){ toast('確認用PINが一致しません'); return; }
+  me.pin = n1; await saveStaff();
+  closeModal(); toast('PINを変更しました');
+}
+function renderStaff(){
+  if(!user?.admin){ ui.tab='cage'; render(); return; }
+  let h = `<div class="card"><h3>職員管理（${STAFF.length}名）</h3>
+    <div class="note">PINは4〜8桁の数字。変更は即時に全端末へ反映されます。</div>
+    <table class="grid"><thead><tr><th class="l">氏名</th><th>PIN</th><th>管理者</th><th></th></tr></thead><tbody>`;
+  STAFF.forEach((s,i)=>{
+    h += `<tr><td class="l">${esc(s.name)}${s.name===user.name?' <small>(自分)</small>':''}</td>
+      <td><span style="font-family:monospace">${s.pin?'•'.repeat(String(s.pin).length):'未設定'}</span> <button class="btn" data-pinreset="${i}">変更</button></td>
+      <td><input type="checkbox" data-admin="${i}" ${s.admin?'checked':''} ${s.name===user.name?'disabled':''}></td>
+      <td><button class="btn danger" data-del="${i}" ${s.name===user.name?'disabled':''}>削除</button></td></tr>`;
+  });
+  h += `</tbody></table>
+    <h3 style="margin-top:14px">職員を追加</h3>
+    <div class="row"><input id="nsName" placeholder="氏名" style="font:inherit;padding:7px;border:1px solid var(--line);border-radius:6px;width:9em">
+    <input id="nsPin" placeholder="PIN(4〜8桁)" inputmode="numeric" style="font:inherit;padding:7px;border:1px solid var(--line);border-radius:6px;width:9em">
+    <label><input type="checkbox" id="nsAdmin"> 管理者</label>
+    <button class="btn pri" id="nsAdd">追加</button></div></div>
+    <div class="ver">${APP_VERSION}</div>`;
+  $('#view').innerHTML = h;
+}
+async function staffAction(e){
+  const pr = e.target.closest('[data-pinreset]');
+  if(pr){ const s=STAFF[+pr.dataset.pinreset]; const v=await ask(`${s.name} さんの新しいPIN（4〜8桁の数字）`, {ok:'変更', input:true}); if(v===null) return true;
+    if(!PIN_RE.test(v.trim())){ toast('PINは4〜8桁の数字にしてください'); return; }
+    s.pin=v.trim(); await saveStaff(); renderStaff(); toast(`${s.name} さんのPINを変更しました`); return true; }
+  const dl = e.target.closest('[data-del]');
+  if(dl){ const s=STAFF[+dl.dataset.del]; if(!await ask(`${s.name} さんを削除しますか？（登録済みの記録は残ります）`, {ok:'削除', danger:true})) return true;
+    STAFF.splice(+dl.dataset.del,1); await saveStaff(); renderStaff(); toast('削除しました'); return true; }
+  if(e.target.id==='nsAdd'){
+    const name=$('#nsName').value.trim(), pin=$('#nsPin').value.trim();
+    if(!name){ toast('氏名を入力してください'); return true; }
+    if(STAFF.some(s=>s.name===name)){ toast('同じ氏名が既に登録されています'); return true; }
+    if(!PIN_RE.test(pin)){ toast('PINは4〜8桁の数字にしてください'); return true; }
+    STAFF.push({name, pin, admin:$('#nsAdmin').checked}); await saveStaff(); renderStaff(); toast(`${name} さんを追加しました`); return true;
+  }
+  return false;
+}
+
+/* ---------- log ---------- */
+async function renderLog(){
+  $('#view').innerHTML = `<div class="card">読み込み中…</div>`;
+  const logs = await Store.logs(300);
+  const label = {set:'完了', unset:'取消', edit:'日付修正'};
+  let h = `<div class="card"><h3>操作履歴（直近${logs.length}件）</h3>`;
+  if(!logs.length) h += `<div class="note">まだ履歴はありません。</div>`;
+  logs.forEach(l=>{
+    const p = PMAP[l.pid] || {name:l.pid, color:'#999'};
+    const t = new Date(l.at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    h += `<div class="log"><time>${t}</time><span class="tag" style="background:${p.color}">${esc(p.name)}</span><span><b>${esc(l.no)}</b> ${label[l.act]||l.act}${l.d?`（${md(l.d)}）`:''} <span style="color:var(--sub)">— ${esc(l.by)}</span></span></div>`;
+  });
+  $('#view').innerHTML = h + `</div>`;
+}
+
+/* ---------- CSV ---------- */
+function exportCSV(){
+  const head = ['号室','棟','階','タイプ', ...PROCESSES.flatMap(p=>[p.name+'_完了日', p.name+'_登録者']), '完了工程数'];
+  const rows = ROOMS.slice().sort((a,b)=>BUILDINGS.indexOf(a.building)-BUILDINGS.indexOf(b.building)||a.no-b.no).map(r=>{
+    const st = STATUS[r.no]||{};
+    return [r.no, r.building, r.floor, r.plan, ...PROCESSES.flatMap(p=>[st[p.id]?.d||'', st[p.id]?.by||'']), PROCESSES.filter(p=>st[p.id]).length];
+  });
+  const csv = '﻿' + [head, ...rows].map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+  a.download = `鳥かご表_${SITE_NAME}_${today().replace(/-/g,'')}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('CSVを書き出しました');
+}
+
+/* ---------- render ---------- */
+function render(){
+  renderToolbar();
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.tab===ui.tab));
+  if(ui.tab==='cage') renderCage();
+  else if(ui.tab==='summary') renderSummary();
+  else if(ui.tab==='log') renderLog();
+  else if(ui.tab==='print') renderPrint();
+  else if(ui.tab==='staff') renderStaff();
+  renderBulkbar();
+  if(ui.modalNo && $('#modal').classList.contains('show')) renderRoom();
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', e=>{
+  const t = e.target.closest('[data-bld].tab'); if(t){ ui.bld=t.dataset.bld; ui.sel.clear(); saveUi(); if(ui.tab==='staff'||ui.tab==='log') ui.tab='cage'; render(); return; }
+  const pc = e.target.closest('[data-proc]'); if(pc){ ui.proc=pc.dataset.proc; if(ui.proc==='all') ui.bulk=false; ui.sel.clear(); saveUi(); if(ui.tab!=='cage' && ui.tab!=='print') ui.tab='cage'; render(); return; }
+  if(e.target.closest('#bulkToggle')){ if(ui.proc==='all') return; if(!ui.bulk && !requireLogin()) return; ui.bulk=!ui.bulk; ui.sel.clear(); render(); return; }
+  const nv = e.target.closest('nav button');
+  if(nv){
+    const tab = nv.dataset.tab;
+    if(tab==='csv'){ exportCSV(); return; }
+    ui.tab = tab; if(tab!=='cage') ui.bulk=false; render(); window.scrollTo(0,0); return;
+  }
+  const fl = e.target.closest('th.fl[data-floor]');
+  if(fl && ui.bulk){
+    const f = +fl.dataset.floor, rs = ROOMS.filter(r=>r.building===fl.dataset.bld && fnum(r.floor)===f).map(r=>String(r.no));
+    const all = rs.every(n=>ui.sel.has(n));
+    rs.forEach(n=> all ? ui.sel.delete(n) : ui.sel.add(n));
+    render(); return;
+  }
+  const cell = e.target.closest('td.cell');
+  if(cell){
+    const no = cell.dataset.no;
+    if(ui.bulk){ ui.sel.has(no) ? ui.sel.delete(no) : ui.sel.add(no); render(); }
+    else openRoom(no);
+    return;
+  }
+  if(e.target.id==='userBtn'){ openLogin(); return; }
+  if(e.target.id==='prPrint'){ doPrint(); return; }
+  if(e.target.id==='prPdf'){ exportPDF(); return; }
+  if(e.target.id==='prJpg'){ exportJPG(); return; }
+  if(e.target.id==='pcGo'){ changeMyPin(); return; }
+  if(e.target.id==='openStaff'){ closeModal(); ui.tab='staff'; ui.bulk=false; render(); window.scrollTo(0,0); return; }
+  if(ui.tab==='staff' && e.target.closest('#view')){ staffAction(e); }
+  if(e.target.id==='mClose' || e.target.id==='modal'){ closeModal(); return; }
+  if(e.target.id==='lgGo'){ doLogin(); return; }
+  if(e.target.id==='logout'){ user=null; localStorage.removeItem('tk_user'); ui.bulk=false; closeModal(); renderHeader(); render(); toast('ログアウトしました'); return; }
+  const s = e.target.closest('[data-set]'); if(s){ const d=$('#mDate').value||today(); setDone(ui.modalNo, s.dataset.set, d); return; }
+  const u = e.target.closest('[data-unset]'); if(u){ unsetDone(ui.modalNo, u.dataset.unset); return; }
+  if(e.target.id==='bulkSet') bulkSet();
+  if(e.target.id==='bulkUnset') bulkUnset();
+  if(e.target.id==='bulkClear'){ ui.sel.clear(); render(); }
+});
+document.addEventListener('change', e=>{
+  if(e.target.id==='mDate'){ ui.modalDate = e.target.value || today(); return; }
+  if(e.target.id==='prKind'){ ui.prKind=e.target.value; saveUi(); render(); return; }
+  if(e.target.id==='prPaper'){ ui.prPaper=e.target.value; saveUi(); setPageStyle(); return; }
+  const ad = e.target.closest('[data-admin]');
+  if(ad){ const s=STAFF[+ad.dataset.admin]; s.admin=ad.checked; saveStaff().then(()=>toast(`${s.name}：管理者${s.admin?'に設定':'を解除'}`)); return; }
+  const ed = e.target.closest('[data-edit]');
+  if(ed && ed.value){ setDone(ui.modalNo, ed.dataset.edit, ed.value); }
+});
+document.addEventListener('keydown', e=>{ if(e.key==='Enter' && e.target.id==='lgPin') doLogin(); if(e.key==='Escape') closeModal(); });
+
+/* ---------- boot ---------- */
+(async function boot(){
+  renderHeader(); render();
+  await Store.init();
+  setBadge(Store.mode==='firebase' ? '☁ 共有中' : '⚠ この端末のみ', Store.mode==='firebase'?'ok':'ng');
+  STAFF = await Store.staff();
+  const me = user && STAFF.find(s=>s.name===user.name);
+  if(user && !me){ user=null; localStorage.removeItem('tk_user'); renderHeader(); }
+  else if(me){ user.admin=!!me.admin; localStorage.setItem('tk_user', JSON.stringify(user)); }
+  setPageStyle();
+  Store.subscribe(st=>{ STATUS = st || {}; render(); });
+})();
+</script>
+</body>
+</html>
