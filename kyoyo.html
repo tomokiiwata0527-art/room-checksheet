@@ -210,10 +210,10 @@ table.grid.cfg th.ch:hover{background:#dbeafe}
        kyoyo/status/{室ID}/{工程ID} = {d:'YYYY-MM-DD', by, at}  または {na:true, by, at}（該当なし）
        kyoyo/logs     操作履歴
        kyoyo/layout   平面図上の室の配置（配置編集で保存。無ければ同梱の初期配置）
-   ・職員名簿は鳥かご表アプリの torikago/staff をそのまま使う（同じ氏名・PIN）
+   ・職員名簿は居室チェック／鳥かご表アプリと共通の site_config/staff を使う（同じ氏名・PIN。どこで変えても全アプリに反映）
    ・工程はIDで保存するため、表示名・並び順を変えても既存データは壊れない
    ========================================================= */
-const APP_VERSION = 'ky-v4-2026.12.16';
+const APP_VERSION = 'ky-v7-2026.12.26';
 const SITE_NAME = '京王多摩川開発B棟';
 
 const USE_FIREBASE = true;
@@ -227,13 +227,14 @@ const FIREBASE_CONFIG = {
   appId: "1:1030032214548:web:291c4209e4247114aa3501"
 };
 const ROOT = 'kyoyo';
-const STAFF_PATH = 'torikago/staff';
+const STAFF_PATH = 'site_config/staff';   // 居室チェック・鳥かご表と共通の職員名簿
 const LIBS = {
   html2canvas: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
   jspdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'
 };
 
-// 工程マスタ（共用部用11工程）。ピザは12時の位置から時計回りに①→⑪
+// 工程マスタ（共用部用12工程）。ピザは12時の位置から時計回りに①→⑫
+// ※IDで保存しているため、名称変更・途中への追加をしても登録済みデータはそのまま残る
 const PROCESSES = [
   {id:'pre_mech', name:'先行設備',   short:'先設',   color:'#0891b2'},
   {id:'pre_elec', name:'先行電気',   short:'先電',   color:'#ca8a04'},
@@ -242,14 +243,15 @@ const PROCESSES = [
   {id:'urethane', name:'ウレタン',   short:'ウレタン', color:'#facc15'},
   {id:'mech',     name:'設備',       short:'設備',   color:'#0ea5e9'},
   {id:'elec',     name:'電気',       short:'電気',   color:'#f59e0b'},
+  {id:'base',     name:'下地',       short:'下地',   color:'#78716c'},   // v7で追加
   {id:'board',    name:'ボード',     short:'ボード', color:'#f97316'},
-  {id:'cloth',    name:'クロス',     short:'クロス', color:'#ec4899'},
+  {id:'cloth',    name:'壁仕上げ',   short:'壁仕上', color:'#ec4899'},   // v7で「クロス」から名称変更（IDは同じ）
   {id:'floor',    name:'床',         short:'床',    color:'#a16207'},
   {id:'cleaning', name:'クリーニング', short:'清掃',  color:'#16a34a'},
 ];
-// ⑫備考：工程ではなく自由記入（kyoyo/status/{室ID}/note = {t, by, at}）
+// ⑬備考：工程ではなく自由記入（kyoyo/status/{室ID}/note = {t, by, at}）
 const PMAP = Object.fromEntries(PROCESSES.map((p,i)=>[p.id,{...p,idx:i}]));
-const CIRC = ['①','②','③','④','⑤','⑥','⑦','⑧','⑨','⑩','⑪','⑫'];
+const CIRC = ['①','②','③','④','⑤','⑥','⑦','⑧','⑨','⑩','⑪','⑫','⑬'];
 const NA_COLOR = '#cbd5e1';
 const NA_CSS = 'repeating-linear-gradient(45deg,#e2e8f0 0 3px,#94a3b8 3px 4.5px)';   // HTML用 網掛け
 const NA_SVG = 'url(#naHatch)';                                                  // SVG用 網掛け
@@ -413,9 +415,15 @@ const Store = {
     const loc = this._normStaff(this._local('tk_staff', null));
     return loc.length ? loc : FALLBACK_STAFF.map(x=>({admin:false,...x}));
   },
+  // site_config 全体ではなく staff だけを書き換える（現場名などの設定には触らない）
   async saveStaff(arr){
-    if(this.mode==='firebase'){ await this.db.ref(STAFF_PATH).set(arr); return; }
-    localStorage.setItem('tk_staff', JSON.stringify(arr));
+    const clean = arr.map(s=>({name:s.name, pin:String(s.pin??''), admin:!!s.admin}));
+    if(this.mode==='firebase'){ await this.db.ref(STAFF_PATH).set(clean); return; }
+    localStorage.setItem('tk_staff', JSON.stringify(clean));
+  },
+  watchStaff(cb){
+    if(this.mode!=='firebase') return;
+    this.db.ref(STAFF_PATH).on('value', s=>{ const a=this._normStaff(s.val()); if(a.length) cb(a); });
   }
 };
 function setBadge(text, cls){ const b=$('#backendBadge'); b.textContent=text; b.className='badge '+(cls||''); }
@@ -823,7 +831,7 @@ function renderRoom(){
     h += `</div>`;
   });
   const nt = st.note;
-  h += `<div style="padding:10px 4px 0"><div style="font-weight:600;margin-bottom:4px">⑫ 備考${nt?.t?`<small style="font-weight:400;color:var(--sub);margin-left:6px">最終更新：${esc(nt.by||'')} ${nt.at?new Date(nt.at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</small>`:''}</div>
+  h += `<div style="padding:10px 4px 0"><div style="font-weight:600;margin-bottom:4px">⑬ 備考${nt?.t?`<small style="font-weight:400;color:var(--sub);margin-left:6px">最終更新：${esc(nt.by||'')} ${nt.at?new Date(nt.at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</small>`:''}</div>
     <textarea id="mNote" rows="3" ${dis} placeholder="自由に入力（例：手直し箇所、未施工理由、申し送りなど）" style="width:100%;font:inherit;font-size:15px;padding:8px;border:1px solid var(--line);border-radius:6px;resize:vertical">${esc(nt?.t||'')}</textarea>
     <div style="text-align:right;margin-top:4px"><button id="mNoteSave" class="btn pri" ${dis}>備考を保存</button></div></div>`;
   if(!user) h += `<div class="note">閲覧のみです。登録・取消は右上の「ログイン」から職員ログインしてください。</div>`;
@@ -874,7 +882,7 @@ async function changeMyPin(){
   if(!PIN_RE.test(n1)){ toast('新しいPINは4〜8桁の数字にしてください'); return; }
   if(n1!==n2){ toast('確認用PINが一致しません'); return; }
   me.pin = n1;
-  try{ await Store.saveStaff(STAFF); closeModal(); toast('PINを変更しました（鳥かご表アプリも同じPINになります）'); }
+  try{ await Store.saveStaff(STAFF); closeModal(); toast('PINを変更しました（鳥かご表・居室チェックアプリも同じPINになります）'); }
   catch(e){ toast('PINの保存に失敗しました：'+e.message); }
 }
 
@@ -923,7 +931,7 @@ async function bulkUnset(){
 /* ---------- list ---------- */
 function listHTML(f, grp, forPrint){
   const rooms = roomsOf(f, grp), cfg = ui.cfg && !forPrint;
-  let h = `<div class="card"><h3>${f}${grp==='all'?'':'・'+grpLabel(grp)}（${rooms.length}室）</h3><table class="grid ${cfg?'cfg':''}"><thead><tr>${forPrint?'':'<th></th>'}<th class="l">室名</th>${PROCESSES.map((p,i)=>`<th class="${cfg?'ch':''}" ${cfg?`data-cfgcol="${p.id}" title="この列をまとめて該当なし／解除"`:''} style="border-bottom:3px solid ${p.color}">${CIRC[i]}${esc(p.short)}</th>`).join('')}<th>進捗</th><th class="l">⑫備考</th></tr></thead><tbody>`;
+  let h = `<div class="card"><h3>${f}${grp==='all'?'':'・'+grpLabel(grp)}（${rooms.length}室）</h3><table class="grid ${cfg?'cfg':''}"><thead><tr>${forPrint?'':'<th></th>'}<th class="l">室名</th>${PROCESSES.map((p,i)=>`<th class="${cfg?'ch':''}" ${cfg?`data-cfgcol="${p.id}" title="この列をまとめて該当なし／解除"`:''} style="border-bottom:3px solid ${p.color}">${CIRC[i]}${esc(p.short)}</th>`).join('')}<th>進捗</th><th class="l">⑬備考</th></tr></thead><tbody>`;
   rooms.forEach(r=>{
     const st = STATUS[r.id]||{}, full = roomFull(r.id);
     h += `<tr class="rw" data-room="${r.id}">${forPrint?'':`<td>${ui.bulk&&ui.proc!=='all'?`<input type="checkbox" ${ui.sel.has(r.id)?'checked':''} style="pointer-events:none">`:''}</td>`}<td class="l"><span class="gtag" style="background:${GROUPS[r.g]?.color}">${GROUPS[r.g]?.name[0]||''}</span>${esc(r.n)}</td>` +
@@ -987,7 +995,7 @@ async function renderLog(){
   let h = `<div class="card"><h3>操作履歴（直近${logs.length}件）</h3>`;
   if(!logs.length) h += `<div class="note">まだ履歴はありません。</div>`;
   logs.forEach(l=>{
-    const p = l.pid==='note' ? {name:'⑫備考', color:'#1d4ed8'} : (PMAP[l.pid] || {name:l.pid, color:'#999'});
+    const p = l.pid==='note' ? {name:'⑬備考', color:'#1d4ed8'} : (PMAP[l.pid] || {name:l.pid, color:'#999'});
     const t = new Date(l.at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
     h += `<div class="log"><time>${t}</time><span class="tag" style="background:${p.color}">${esc(p.name)}</span><span><b>${esc(l.f)} ${esc(ROOM_MAP[l.id]?.n||l.room||l.id)}</b> ${label[l.act]||l.act}${l.d?`（${md(l.d)}）`:''}${l.t?`「${esc(l.t)}」`:''} <span style="color:var(--sub)">— ${esc(l.by)}</span></span></div>`;
   });
@@ -1037,7 +1045,7 @@ async function planCanvas(f){
   let lx = W - 30; x.font = `600 28px ${FONT}`; x.textAlign = 'right';
   const legend = ui.proc==='all' ? PROCESSES.map((p,i)=>({c:p.color, t:`${CIRC[i]}${p.name}`})).concat([{c:NA_COLOR,t:'該当なし'}])
     : [{c:PMAP[ui.proc].color,t:'完了'},{c:'#ffffff',t:'未完了'},{c:NA_COLOR,t:'該当なし'}];
-  const rows2 = ui.proc==='all' ? [legend.slice(0,6), legend.slice(6)] : [legend];
+  const rows2 = ui.proc==='all' ? [legend.slice(0,7), legend.slice(7)] : [legend];
   rows2.forEach((row,ri)=>{ lx = W-30; const ly = 50 + ri*52;
     row.slice().reverse().forEach(it=>{ x.fillStyle='#111827'; x.fillText(it.t, lx, ly); const tw=x.measureText(it.t).width; lx -= tw+10;
       x.fillStyle = it.c===NA_COLOR ? naPattern(x) : it.c; x.fillRect(lx-26, ly-13, 26, 26); x.strokeStyle='#64748b'; x.lineWidth=1.5; x.strokeRect(lx-26, ly-13, 26, 26); lx -= 50; }); });
@@ -1243,6 +1251,7 @@ let _rz; window.addEventListener('resize', ()=>{ clearTimeout(_rz); _rz=setTimeo
   const me = user && STAFF.find(s=>s.name===user.name);
   if(user && !me){ user=null; localStorage.removeItem('tk_user'); renderHeader(); }
   else if(me){ user.admin=!!me.admin; localStorage.setItem('tk_user', JSON.stringify(user)); renderHeader(); }
+  Store.watchStaff(a=>{ STAFF = a; if(user){ const m=STAFF.find(s=>s.name===user.name); if(!m){ user=null; localStorage.removeItem('tk_user'); renderHeader(); render(); } else if(!!m.admin!==!!user.admin){ user.admin=!!m.admin; localStorage.setItem('tk_user', JSON.stringify(user)); render(); } } });
   setPageStyle();
   Store.subscribeLayout(L=>{
     const ok = L && FLOORS.some(f=>Array.isArray(L[f]) || (L[f] && typeof L[f]==='object'));
