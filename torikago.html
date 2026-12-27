@@ -148,6 +148,13 @@ table.grid td.l,table.grid th.l{text-align:left}
   .bld,.card{break-inside:avoid}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+#opsBar{position:relative;z-index:31;padding:9px 12px;font-size:13px;font-weight:600;line-height:1.5;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+#opsBar.ng{background:#b91c1c;color:#fff}
+#opsBar.warn{background:#f59e0b;color:#1f2937}
+#opsBar.info{background:#1d4ed8;color:#fff}
+#opsBar button{border:0;border-radius:6px;padding:6px 12px;font-weight:700;background:#fff;color:#111827;cursor:pointer}
+#opsBar .x{margin-left:auto;background:transparent;color:inherit;font-size:16px;padding:2px 6px}
 </style>
 <style id="pageStyle">@page{size:A3 landscape;margin:8mm}</style>
 </head>
@@ -196,7 +203,7 @@ table.grid td.l,table.grid th.l{text-align:left}
    ・職員ログインは既存アプリの site_config/staff（氏名・PIN）をそのまま参照
    ・工程はIDで保存するため、将来工程を追加・並べ替えても既存データは壊れない
    ========================================================= */
-const APP_VERSION = 'tk-v12-2026.12.17';
+const APP_VERSION = 'tk-v14-2026.12.26';
 const SITE_NAME = '京王多摩川開発B棟';
 
 const USE_FIREBASE = true;
@@ -312,14 +319,14 @@ function ask(msg, {ok='OK', danger=false, input=false}={}){
 const Store = {
   mode:'local', db:null, listeners:[],
   async init(){
-    if(USE_FIREBASE && window.firebase){
-      try{
-        firebase.initializeApp(FIREBASE_CONFIG);
-        await firebase.auth().signInAnonymously();
-        this.db = firebase.database();
-        this.mode = 'firebase';
-      }catch(e){ console.error('Firebase接続失敗', e); this.mode='local'; }
-    }
+    if(!USE_FIREBASE || LOCAL_MODE){ this.mode = 'local'; return; }
+    if(!window.firebase){ this.mode = 'down'; this.downReason = 'script'; return; }
+    try{
+      if(!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+      await Promise.race([firebase.auth().signInAnonymously(), new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')), 15000))]);
+      this.db = firebase.database();
+      this.mode = 'firebase'; this.downReason = '';
+    }catch(e){ console.error('Firebase接続失敗', e); this.mode = 'down'; this.downReason = 'auth'; }
   },
   subscribeNotes(cb){
     if(this.mode==='firebase'){
@@ -330,11 +337,12 @@ const Store = {
     }
   },
   async saveNote(no, text){
+    Ops.ensureOnline();
     const now = Date.now();
     const val = text ? {t:text, by:user.name, at:now} : null;
     const log = {at:now, no, pid:'note', act:'note', d:'', by:user.name, t:text.slice(0,60)};
     if(this.mode==='firebase'){
-      await this.db.ref().update({[`${ROOT}/notes/${no}`]: val, [`${ROOT}/logs/${this.db.ref().push().key}`]: log});
+      Ops.write(this.db.ref().update({[`${ROOT}/notes/${no}`]: val, [`${ROOT}/logs/${this.db.ref().push().key}`]: log}));
       return;
     }
     const nt = this._local('tk_notes', {});
@@ -357,13 +365,14 @@ const Store = {
   _local(k, def){ try{ return JSON.parse(localStorage.getItem(k)) ?? def; }catch(e){ return def; } },
   // changes: [{no, pid, val|null, act}]
   async apply(changes){
+    Ops.ensureOnline();
     const now = Date.now();
     const logs = changes.map(c=>({at:now, no:c.no, pid:c.pid, act:c.act, d:c.val?c.val.d:(c.prev||''), by:user.name}));
     if(this.mode==='firebase'){
       const up = {};
       changes.forEach(c=>{ up[`${ROOT}/status/${c.no}/${c.pid}`] = c.val; });
       logs.forEach(l=>{ up[`${ROOT}/logs/${this.db.ref().push().key}`] = l; });
-      await this.db.ref().update(up);
+      Ops.write(this.db.ref().update(up));
     }else{
       const st = this._local('tk_status', {});
       changes.forEach(c=>{
@@ -416,6 +425,7 @@ const Store = {
   },
   // site_config 全体ではなく staff だけを書き換える（現場名・業者名・設定バージョンは触らない）
   async saveStaff(arr){
+    Ops.ensureOnline();
     const clean = arr.map(s=>({name:s.name, pin:String(s.pin??''), admin:!!s.admin}));
     if(this.mode==='firebase'){ await this.db.ref('site_config/staff').set(clean); return; }
     localStorage.setItem('tk_staff', JSON.stringify(clean));
@@ -427,6 +437,168 @@ const Store = {
   }
 };
 function setBadge(text, cls){ const b=$('#backendBadge'); b.textContent=text; b.className='badge '+(cls||''); }
+
+/* =====================================================================
+   運用安定化（2026.12.26）
+   ・サーバーに繋がらない時に「この端末だけ」に保存しない（データの食い違い防止）
+     → 赤帯で知らせ、10秒ごとに自動再接続。?local=1 を付けた時だけ端末内モード
+   ・電波が切れている間の登録は端末に一時保存され、電波が戻ると自動送信
+     → 黄帯と「未送信 n件」で表示。未送信がある間は画面を閉じる前に警告
+   ・保存に失敗したら必ず画面に表示（無言で失われない）
+   ・職員名簿は「最新の名簿を読み直してから1件だけ変更」（同時編集で上書きしない）
+   ・新しいバージョンが公開されたら青帯で通知（古い画面のまま使い続けない）
+   ・管理者用：データのバックアップ（JSON）
+   ===================================================================== */
+const LOCAL_MODE = /[?&]local=1\b/.test(location.search);
+const OPS_STAFF_PATH = 'site_config/staff';
+const Ops = {
+  connected:null, pending:0, retryTimer:null, offlineWarned:false, lastCheck:0, newVer:null, verDismissed:false, started:false,
+  updateBadge(){
+    if(Store.mode==='down') return setBadge('⚠ 未接続','ng');
+    if(Store.mode!=='firebase') return setBadge('⚠ この端末のみ','ng');
+    if(this.pending>0) return setBadge(`⏳ 未送信 ${this.pending}件`,'ng');
+    if(this.connected===false) return setBadge('⚠ オフライン','ng');
+    setBadge('☁ 共有中','ok');
+  },
+  bar(html, kind){
+    let b = document.getElementById('opsBar');
+    if(!html){ if(b) b.remove(); return; }
+    if(!b){ b = document.createElement('div'); b.id = 'opsBar'; document.body.insertBefore(b, document.body.firstChild); }
+    b.className = kind || ''; b.innerHTML = html;
+  },
+  refreshBar(){
+    if(Store.mode==='down'){
+      this.bar(Store.downReason==='script'
+        ? '⚠ サーバーに接続できません（通信状態を確認してください）。登録はできません。<button data-ops="reload">再読み込み</button>'
+        : '⚠ サーバーに接続できません。登録はできません（10秒ごとに自動で再接続しています）。<button data-ops="retry">今すぐ再接続</button>', 'ng');
+      return;
+    }
+    if(Store.mode==='firebase' && this.connected===false){
+      this.bar(`📡 オフラインです。登録は端末に一時保存され、電波が戻ると自動送信されます。${this.pending?`<b>未送信 ${this.pending}件：送信が終わるまで画面を閉じないでください。</b>`:''}`, 'warn');
+      return;
+    }
+    if(this.pending>0 && this.connected!==false){ this.bar(null); return; }
+    if(this.newVer && !this.verDismissed){
+      this.bar(`🆕 新しいバージョン（${esc(this.newVer)}）が公開されています。<button data-ops="reload">今すぐ更新</button><button class="x" data-ops="dismiss" title="閉じる">✕</button>`, 'info');
+      return;
+    }
+    this.bar(null);
+  },
+  // 書き込みは待たずに画面へ反映（オフラインでも操作が止まらない）。失敗は必ず通知
+  write(p){
+    this.pending++; this.updateBadge(); this.refreshBar();
+    if(this.connected===false && !this.offlineWarned){ this.offlineWarned = true; toast('オフラインです。電波が戻ると自動送信されます'); }
+    p.catch(e=>{ console.error(e); toast('⚠ 保存に失敗しました：'+((e&&e.message)||e)+'（もう一度登録してください）'); })
+     .finally(()=>{ this.pending--; this.updateBadge(); this.refreshBar(); });
+    return p;
+  },
+  ensureOnline(){ if(Store.mode==='down') throw new Error('サーバー未接続のため保存できません（赤帯の「今すぐ再接続」を押してください）'); },
+  watchConnection(){
+    Store.db.ref('.info/connected').on('value', s=>{
+      const was = this.connected;
+      this.connected = !!s.val();
+      if(this.connected){ this.offlineWarned = false; if(was===false && this.pending===0) toast('オンラインに戻りました'); }
+      this.updateBadge(); this.refreshBar();
+    });
+  },
+  async reconnect(start, manual){
+    await Store.init();
+    if(Store.mode==='firebase'){
+      clearTimeout(this.retryTimer); this.updateBadge(); this.refreshBar();
+      toast('サーバーに接続しました'); start();
+      return true;
+    }
+    if(manual) toast('まだ接続できません。通信状態を確認してください');
+    this.updateBadge(); this.refreshBar();
+    return false;
+  },
+  scheduleRetry(start){
+    clearTimeout(this.retryTimer);
+    if(Store.mode!=='down' || Store.downReason==='script') return;
+    this.retryTimer = setTimeout(async ()=>{ if(!await this.reconnect(start)) this.scheduleRetry(start); }, 10000);
+  },
+  async checkUpdate(force){
+    if(location.protocol==='file:') return;
+    if(!force && Date.now()-this.lastCheck < 10*60*1000) return;
+    this.lastCheck = Date.now();
+    try{
+      const r = await fetch(location.pathname+'?vc='+Date.now(), {cache:'no-store', headers:{Range:'bytes=0-40000'}});
+      if(!r.ok) return;
+      const txt = (await r.text()).slice(0, 80000);
+      const m = txt.match(/const APP_VERSION = '([^']+)'/);
+      if(m && m[1]!==APP_VERSION){ this.newVer = m[1]; this.refreshBar(); }
+    }catch(e){}
+  },
+  async backup(){
+    if(Store.mode!=='firebase' || this.connected===false){ toast('オンラインの時だけバックアップできます'); return; }
+    try{
+      const [d, st] = await Promise.all([Store.db.ref(ROOT).get(), Store.db.ref(OPS_STAFF_PATH).get()]);
+      const staff = Store._normStaff(st.val()).map(s=>({name:s.name, admin:s.admin}));   // PINは含めない
+      const out = {app:ROOT, version:APP_VERSION, exportedAt:new Date().toISOString(), exportedBy:(user&&user.name)||'', staff, data:d.val()};
+      const t = new Date(), stamp = `${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}_${pad(t.getHours())}${pad(t.getMinutes())}`;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], {type:'application/json'}));
+      a.download = `${ROOT}_backup_${stamp}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      toast('バックアップを保存しました');
+    }catch(e){ console.error(e); toast('バックアップに失敗しました：'+e.message); }
+  }
+};
+// 職員名簿：サーバーの最新名簿に対して1件だけ変更する（他端末・他アプリの変更を消さない）
+Store.staffOp = async function(op){
+  Ops.ensureOnline();
+  const applyOp = src => {
+    const arr = src.map(s=>({...s}));
+    const i = arr.findIndex(s=>s.name===op.name);
+    if(op.type==='add'){
+      if(i>=0) throw new Error('同じ氏名が既に登録されています');
+      arr.push({name:op.name, pin:op.pin, admin:!!op.admin});
+    }else{
+      if(i<0) throw new Error('職員名簿に見つかりません（他の端末で削除された可能性があります）');
+      if(op.type==='pin'){
+        if(op.expect!=null && arr[i].pin && String(arr[i].pin)!==String(op.expect)) throw new Error('現在のPINが違います（他の端末で変更された可能性があります）');
+        arr[i].pin = op.pin;
+      }else if(op.type==='del'){
+        if(arr[i].admin && arr.filter(s=>s.admin).length<=1) throw new Error('最後の管理者は削除できません');
+        arr.splice(i,1);
+      }else if(op.type==='admin'){
+        if(!op.admin && arr[i].admin && arr.filter(s=>s.admin).length<=1) throw new Error('管理者を0人にはできません');
+        arr[i].admin = !!op.admin;
+      }
+    }
+    return arr.map(s=>({name:s.name, pin:String(s.pin??''), admin:!!s.admin}));
+  };
+  if(this.mode!=='firebase'){
+    const loc = this._normStaff(this._local('tk_staff', null));
+    const arr = applyOp(loc.length ? loc : STAFF);
+    localStorage.setItem('tk_staff', JSON.stringify(arr)); STAFF = arr; return arr;
+  }
+  if(Ops.connected===false) throw new Error('オフラインのため名簿・PINを変更できません（電波の良い場所でもう一度お試しください）');
+  let err = null;
+  const res = await this.db.ref(OPS_STAFF_PATH).transaction(cur=>{
+    err = null;
+    const arr = this._normStaff(cur);
+    if(!arr.length) return;                 // 名簿が読めない時は書き込まない（中止）
+    try{ return applyOp(arr); }catch(e){ err = e; return; }
+  });
+  if(err) throw err;
+  if(!res.committed) throw new Error('職員名簿を読み込めませんでした。通信状態を確認してもう一度お試しください');
+  STAFF = this._normStaff(res.snapshot.val());
+  return STAFF;
+};
+window.addEventListener('beforeunload', e=>{ if(Ops.pending>0){ e.preventDefault(); e.returnValue=''; } });
+window.addEventListener('unhandledrejection', e=>{ const m = (e.reason && e.reason.message) || String(e.reason||''); if(m) toast('⚠ '+m); });
+window.addEventListener('online', ()=>{ if(Store.mode==='down' && Ops.startFn) Ops.reconnect(Ops.startFn); });
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') Ops.checkUpdate(); });
+document.addEventListener('click', e=>{
+  const b = e.target.closest('[data-ops]'); if(!b) return;
+  const k = b.dataset.ops;
+  if(k==='reload') location.reload();
+  else if(k==='retry' && Ops.startFn) Ops.reconnect(Ops.startFn, true);
+  else if(k==='dismiss'){ Ops.verDismissed = true; Ops.refreshBar(); }
+  else if(k==='backup') Ops.backup();
+});
+
 
 /* ---------- write actions ---------- */
 function requireLogin(){ if(!user){ toast('登録・取消には職員ログインが必要です'); openLogin(); return false; } return true; }
@@ -773,13 +945,14 @@ async function changeMyPin(){
   if(me.pin && o!==String(me.pin)){ toast('現在のPINが違います'); return; }
   if(!PIN_RE.test(n1)){ toast('新しいPINは4〜8桁の数字にしてください'); return; }
   if(n1!==n2){ toast('確認用PINが一致しません'); return; }
-  me.pin = n1; await saveStaff();
-  closeModal(); toast('PINを変更しました');
+  try{ await Store.staffOp({type:'pin', name:user.name, pin:n1, expect:o}); }catch(e){ toast(e.message); return; }
+  closeModal(); toast('PINを変更しました（共用部・居室チェックアプリも同じPINになります）');
 }
 function renderStaff(){
   if(!user?.admin){ ui.tab='cage'; render(); return; }
   let h = `<div class="card"><h3>職員管理（${STAFF.length}名）</h3>
-    <div class="note">PINは4〜8桁の数字。ここでの変更は居室チェックアプリにも反映されます（同じ職員名簿を使用）。</div>
+    <div class="note">PINは4〜8桁の数字。ここでの変更は共用部・居室チェックアプリにも反映されます（同じ職員名簿を使用）。</div>
+    ${STAFF.filter(s=>s.admin).length<2?'<div class="note" style="background:#fef3c7;color:#92400e">⚠ 管理者が1人だけです。その人がPINを忘れたり不在になると、職員の追加・PINリセットができなくなります。2人以上を管理者にしておくことをおすすめします。</div>':''}
     <table class="grid"><thead><tr><th class="l">氏名</th><th>PIN</th><th>管理者</th><th></th></tr></thead><tbody>`;
   STAFF.forEach((s,i)=>{
     h += `<tr><td class="l">${esc(s.name)}${s.name===user.name?' <small>(自分)</small>':''}</td>
@@ -793,6 +966,7 @@ function renderStaff(){
     <input id="nsPin" placeholder="PIN(4〜8桁)" inputmode="numeric" style="font:inherit;padding:7px;border:1px solid var(--line);border-radius:6px;width:9em">
     <label><input type="checkbox" id="nsAdmin"> 管理者</label>
     <button class="btn pri" id="nsAdd">追加</button></div></div>
+    <div class="card"><h3>データのバックアップ</h3><div class="note">鳥かご表の完了日・備考・履歴をまとめてJSONファイルに保存します（PINは含みません）。月1回程度の保存をおすすめします。</div><button class="btn pri" data-ops="backup">📦 バックアップを保存</button></div>
     <div class="ver">${APP_VERSION}</div>`;
   $('#view').innerHTML = h;
 }
@@ -800,16 +974,16 @@ async function staffAction(e){
   const pr = e.target.closest('[data-pinreset]');
   if(pr){ const s=STAFF[+pr.dataset.pinreset]; const v=await ask(`${s.name} さんの新しいPIN（4〜8桁の数字）`, {ok:'変更', input:true}); if(v===null) return true;
     if(!PIN_RE.test(v.trim())){ toast('PINは4〜8桁の数字にしてください'); return; }
-    s.pin=v.trim(); await saveStaff(); renderStaff(); toast(`${s.name} さんのPINを変更しました`); return true; }
+    try{ await Store.staffOp({type:'pin', name:s.name, pin:v.trim()}); }catch(e){ toast(e.message); return true; } renderStaff(); toast(`${s.name} さんのPINを変更しました`); return true; }
   const dl = e.target.closest('[data-del]');
   if(dl){ const s=STAFF[+dl.dataset.del]; if(!await ask(`${s.name} さんを削除しますか？（登録済みの記録は残ります）`, {ok:'削除', danger:true})) return true;
-    STAFF.splice(+dl.dataset.del,1); await saveStaff(); renderStaff(); toast('削除しました'); return true; }
+    try{ await Store.staffOp({type:'del', name:s.name}); }catch(e){ toast(e.message); return true; } renderStaff(); toast('削除しました'); return true; }
   if(e.target.id==='nsAdd'){
     const name=$('#nsName').value.trim(), pin=$('#nsPin').value.trim();
     if(!name){ toast('氏名を入力してください'); return true; }
     if(STAFF.some(s=>s.name===name)){ toast('同じ氏名が既に登録されています'); return true; }
     if(!PIN_RE.test(pin)){ toast('PINは4〜8桁の数字にしてください'); return true; }
-    STAFF.push({name, pin, admin:$('#nsAdmin').checked}); await saveStaff(); renderStaff(); toast(`${name} さんを追加しました`); return true;
+    try{ await Store.staffOp({type:'add', name, pin, admin:$('#nsAdmin').checked}); }catch(e){ toast(e.message); return true; } renderStaff(); toast(`${name} さんを追加しました`); return true;
   }
   return false;
 }
@@ -907,7 +1081,7 @@ document.addEventListener('change', e=>{
   if(e.target.id==='prKind'){ ui.prKind=e.target.value; saveUi(); render(); return; }
   if(e.target.id==='prPaper'){ ui.prPaper=e.target.value; saveUi(); setPageStyle(); return; }
   const ad = e.target.closest('[data-admin]');
-  if(ad){ const s=STAFF[+ad.dataset.admin]; s.admin=ad.checked; saveStaff().then(()=>toast(`${s.name}：管理者${s.admin?'に設定':'を解除'}`)); return; }
+  if(ad){ const s=STAFF[+ad.dataset.admin], on=ad.checked; Store.staffOp({type:'admin', name:s.name, admin:on}).then(()=>{ toast(`${s.name}：管理者${on?'に設定':'を解除'}`); renderStaff(); }).catch(err=>{ ad.checked=!on; toast(err.message); }); return; }
   const ed = e.target.closest('[data-edit]');
   if(ed && ed.value){ setDone(ui.modalNo, ed.dataset.edit, ed.value); }
 });
@@ -917,7 +1091,16 @@ document.addEventListener('keydown', e=>{ if(e.key==='Enter' && e.target.id==='l
 (async function boot(){
   renderHeader(); render();
   await Store.init();
-  setBadge(Store.mode==='firebase' ? '☁ 共有中' : '⚠ この端末のみ', Store.mode==='firebase'?'ok':'ng');
+  Ops.startFn = startSync;
+  Ops.updateBadge(); Ops.refreshBar();
+  if(Store.mode==='down'){ Ops.scheduleRetry(startSync); }
+  else startSync();
+  setTimeout(()=>Ops.checkUpdate(true), 4000);
+  setInterval(()=>Ops.checkUpdate(), 30*60*1000);
+})();
+async function startSync(){
+  if(Ops.started) return; Ops.started = true;
+  if(Store.mode==='firebase') Ops.watchConnection();
   STAFF = await Store.staff();
   const me = user && STAFF.find(s=>s.name===user.name);
   if(user && !me){ user=null; localStorage.removeItem('tk_user'); renderHeader(); }
@@ -932,7 +1115,7 @@ document.addEventListener('keydown', e=>{ if(e.key==='Enter' && e.target.id==='l
   });
   Store.subscribe(st=>{ STATUS = st || {}; render(); });
   Store.subscribeNotes(nt=>{ NOTES = nt || {}; render(); });
-})();
+}
 </script>
 </body>
 </html>

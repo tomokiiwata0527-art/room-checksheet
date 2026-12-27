@@ -276,7 +276,7 @@ const DEFAULT_ADMIN_PIN = '1010';
 
 // 版数。GitHubを更新したのに画面が変わらない場合、ここの表示が古ければ
 // ブラウザキャッシュが残っている（スーパーリロードで解消する）。
-const APP_VERSION = 'v30-2026.09.20c';
+const APP_VERSION = 'v31-2026.12.27';
 
 const I18N = {
   ja: {
@@ -324,6 +324,8 @@ const I18N = {
     vendorNameSavedToast: 'この端末の業者名を保存しました',
     pinRecoveredToast: `管理者PINを初期値（${DEFAULT_ADMIN_PIN}）に復旧しました。設定画面で変更してください`,
     staffRosterSyncedFmt: '職員マスターを更新しました（{n}名）',
+    staffReadonlyNote: '職員名簿は鳥かご表・共用部アプリと共通です。職員の追加・削除・PIN変更・管理者設定は、鳥かご表アプリの「職員管理」で行ってください（ここでは表示のみ）。',
+    staffReadonlyLink: '→ 鳥かご表アプリを開く',
     importTitle: '部屋マスタ取り込み',
     importDesc: '現場の全戸分（号室・メニュープラン・カラーセレクト・オプション・棟）を一括で取り込みます。既存のExcel（仕上チェック表）や、CSVをそのまま利用できます。<br>CSV列順：<b>号室, フロア, メニュープラン, カラーセレクト, オプション, 棟</b>（棟は省略可。1行目はヘッダーとして無視されます）',
     dropZoneLabel: '📄 Excel(.xlsx) / CSV ファイルを選択',
@@ -418,6 +420,8 @@ const I18N = {
     vendorNameSavedToast: '이 기기의 업체명을 저장했습니다',
     pinRecoveredToast: `관리자 PIN을 초기값（${DEFAULT_ADMIN_PIN}）으로 복구했습니다. 설정 화면에서 변경하세요`,
     staffRosterSyncedFmt: '직원 마스터를 업데이트했습니다（{n}명）',
+    staffReadonlyNote: '직원 명부는 진척표(鳥かご表)・공용부 앱과 공통입니다. 직원 추가・삭제・PIN 변경・관리자 설정은 鳥かご表 앱의 「職員管理」에서 해 주세요 (여기서는 표시만).',
+    staffReadonlyLink: '→ 鳥かご表 앱 열기',
     importTitle: '객실 마스터 불러오기',
     importDesc: '현장의 전체 세대（호실・메뉴 플랜・컬러 선택・옵션・동）를 일괄로 불러옵니다. 기존 Excel（마감 체크표）이나 CSV를 그대로 사용할 수 있습니다.<br>CSV 열 순서：<b>호실, 층, 메뉴 플랜, 컬러 선택, 옵션, 동</b>（동은 생략 가능. 첫 줄은 헤더로 간주되어 무시됩니다）',
     dropZoneLabel: '📄 Excel(.xlsx) / CSV 파일 선택',
@@ -566,7 +570,19 @@ function requireStaffLogin(promptText){
   return openLoginModal(promptText || t('loginPickPrompt'));
 }
 
-function openLoginModal(promptText){
+async function refreshStaffFromServer(){
+  try{
+    const v = await Store.getStaffFresh();
+    if(v){
+      const arr = (Array.isArray(v)? v : Object.values(v)).filter(Boolean)
+        .map(x=> typeof x==='string' ? {name:x, pin:'', admin:false} : {name:x.name, pin:String(x.pin??''), admin:!!x.admin})
+        .filter(x=>x.name);
+      if(arr.length) SITE.staff = arr;
+    }
+  }catch(e){ console.error('職員名簿の再読込に失敗', e); }
+}
+async function openLoginModal(promptText){
+  await refreshStaffFromServer();
   return new Promise(resolve=>{
     const overlay = el(`<div style="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:220;display:flex;align-items:center;justify-content:center;padding:20px;">
       <div style="background:#fff;border-radius:14px;padding:18px;width:100%;max-width:340px;">
@@ -778,11 +794,25 @@ const Store = {
   },
   async setSite(data){
     const b = this.backend();
-    if(b==='firebase'){ await fbDb.ref('site_config').set(data); return; }
+    if(b==='firebase'){
+      // 2026-12 v31：職員名簿(staff)は鳥かご表・共用部と共通のため、このアプリからは書き込まない。
+      // 現場名・業者名・設定バージョンだけを部分更新する（他アプリでのPIN変更を古い値で上書きしない）
+      const rest = {}; Object.keys(data||{}).forEach(k=>{ if(k!=='staff' && data[k]!==undefined) rest[k]=data[k]; });
+      await fbDb.ref('site_config').update(rest); return;
+    }
     if(b==='claude'){ try{ await window.storage.set('site_config', JSON.stringify(data), true); }catch(e){} return; }
     localStorage.setItem('qc_site_config', JSON.stringify(data));
   },
   // 担当者名は端末ごと（共有しない）なので常にこの端末のlocalStorageへ
+  // 職員名簿の最新値を取得（ログイン直前に読み直す）
+  async getStaffFresh(){
+    if(this.backend()==='firebase'){ const s = await fbDb.ref('site_config/staff').get(); return s.exists()? s.val(): null; }
+    return null;
+  },
+  // 締め出し救済（PINを持つ職員が1人もいない時）だけ名簿を書き込む
+  async rescueStaff(staff){
+    if(this.backend()==='firebase'){ await fbDb.ref('site_config/staff').set(staff); return; }
+  },
   getUser(){ const v = localStorage.getItem('qc_current_user'); return v? JSON.parse(v): null; },
   setUser(data){ localStorage.setItem('qc_current_user', JSON.stringify(data)); }
 };
@@ -812,15 +842,16 @@ async function loadAll(){
   // コード側の職員マスターを正とする同期。ROSTER_VERSIONが上がったときだけ
   // 既存のsite_configを上書きし、以降は設定画面での手編集を尊重する。
   let rosterSynced = false;
+  // v31：コード内の職員リストで共通名簿を上書きする処理は廃止（名簿の管理は鳥かご表アプリ）。
+  // 番号だけ揃えておく。
   if((SITE.staffRosterVersion||0) !== STAFF_ROSTER_VERSION){
-    SITE.staff = DEFAULT_STAFF.map(s=>({...s}));
     SITE.staffRosterVersion = STAFF_ROSTER_VERSION;
     rosterSynced = true;
   }
   const repaired = repairStaffPins();
+  if(migrated || repaired) await Store.rescueStaff(SITE.staff);
   if(migrated || repaired || rosterSynced) await saveSite();
-  if(rosterSynced) setTimeout(()=>showToast(t('staffRosterSyncedFmt',{n:SITE.staff.length})), 600);
-  else if(repaired) setTimeout(()=>showToast(t('pinRecoveredToast')), 600);
+  if(repaired) setTimeout(()=>showToast(t('pinRecoveredToast')), 600);
 
   // 2026-08改訂：チェック項目を15項目→23工程・42項目へ全面差し替え。
   // 旧項目とは対応関係がないため、スキーマ番号が古い場合は全室のチェック
@@ -1447,13 +1478,8 @@ function buildSettings(){
     </div>
 
     <h3 style="font-family:'Barlow Condensed';font-size:18px;color:var(--navy);margin:18px 0 6px;">${t('staffMasterHeader')}</h3>
-    <p class="desc" style="margin-bottom:8px;">${t('staffMasterDesc')}</p>
-    <div id="staffRows" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;"></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <input id="newStaff" placeholder="${t('newStaffPlaceholder')}" style="flex:1;min-width:100px;border:1px solid var(--line);border-radius:8px;padding:9px;font-size:13px;">
-      <input id="newStaffPin" placeholder="${t('newStaffPinPlaceholder')}" inputmode="numeric" style="width:110px;border:1px solid var(--line);border-radius:8px;padding:9px;font-size:13px;">
-      <button class="panel-btn" id="btnAddStaff">${t('addBtn')}</button>
-    </div>
+    <div style="background:#fef3c7;color:#92400e;border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.6;margin-bottom:8px;">${t('staffReadonlyNote')}<br><a href="torikago.html" style="color:#1d4ed8;font-weight:700;">${t('staffReadonlyLink')}</a></div>
+    <div id="staffRows" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;"></div>
 
     <h3 style="font-family:'Barlow Condensed';font-size:18px;color:var(--navy);margin:22px 0 6px;">${t('vendorMasterHeader')}</h3>
     <div id="vendorChips" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;"></div>
@@ -1469,7 +1495,14 @@ function buildSettings(){
     return c;
   }
 
+  // v31：職員は表示のみ（追加・削除・PIN・管理者の変更は鳥かご表アプリの「職員管理」で行う）
   function renderStaffRows(){
+    const box = panel.querySelector('#staffRows'); box.innerHTML='';
+    SITE.staff.forEach(s=>{
+      box.appendChild(el(`<span style="border:1.5px solid var(--line);border-radius:20px;padding:6px 12px;font-size:13px;background:#fbfaf7;">${escapeHtml(s.name)}${s.admin?' 👑':''}</span>`));
+    });
+  }
+  function renderStaffRowsLegacy(){
     const box = panel.querySelector('#staffRows'); box.innerHTML='';
     SITE.staff.forEach((s,i)=>{
       const row = el(`<div style="display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:#fbfaf7;flex-wrap:wrap;">
@@ -1510,6 +1543,7 @@ function buildSettings(){
     });
   }
   renderStaffRows();
+  refreshStaffFromServer().then(renderStaffRows);
   renderVendorChips();
 
   panel.querySelector('#siteName').addEventListener('change', async (e)=>{
@@ -1517,7 +1551,7 @@ function buildSettings(){
     await saveSite();
     showToast(t('savedToast'));
   });
-  panel.querySelector('#btnAddStaff').onclick = async ()=>{
+  if(panel.querySelector('#btnAddStaff')) panel.querySelector('#btnAddStaff').onclick = async ()=>{
     const inp = panel.querySelector('#newStaff');
     const pinInp = panel.querySelector('#newStaffPin');
     const v = inp.value.trim();
