@@ -203,7 +203,7 @@ table.grid td.l,table.grid th.l{text-align:left}
    ・職員ログインは既存アプリの site_config/staff（氏名・PIN）をそのまま参照
    ・工程はIDで保存するため、将来工程を追加・並べ替えても既存データは壊れない
    ========================================================= */
-const APP_VERSION = 'tk-v14-2026.12.26';
+const APP_VERSION = 'tk-v15-2026.12.27';
 const SITE_NAME = '京王多摩川開発B棟';
 
 const USE_FIREBASE = true;
@@ -1004,6 +1004,12 @@ async function renderLog(){
 }
 
 /* ---------- CSV ---------- */
+async function confirmCSV(){
+  const done = ROOMS.reduce((a,r)=>a+PROCESSES.filter(p=>isDone(r.no,p.id)).length,0);
+  const notes = ROOMS.filter(r=>NOTES[r.no]?.t).length;
+  const ok = await ask(`CSVを書き出しますか？\n\n対象：全${ROOMS.length}戸 × ${PROCESSES.length}工程\n登録済み：${done}件／備考：${notes}戸\nファイル名：鳥かご表_${SITE_NAME}_${today().replace(/-/g,'')}.csv`, {ok:'書き出す'});
+  if(ok) exportCSV();
+}
 function exportCSV(){
   const head = ['号室','棟','階','タイプ', ...PROCESSES.flatMap(p=>[p.name+'_完了日', p.name+'_登録者']), '完了工程数', '備考', '備考_更新者'];
   const rows = ROOMS.slice().sort((a,b)=>BUILDINGS.indexOf(a.building)-BUILDINGS.indexOf(b.building)||a.no-b.no).map(r=>{
@@ -1039,7 +1045,7 @@ document.addEventListener('click', e=>{
   const nv = e.target.closest('nav button');
   if(nv){
     const tab = nv.dataset.tab;
-    if(tab==='csv'){ exportCSV(); return; }
+    if(tab==='csv'){ confirmCSV(); return; }
     ui.tab = tab; if(tab!=='cage') ui.bulk=false; render(); window.scrollTo(0,0); return;
   }
   const fl = e.target.closest('th.fl[data-floor]');
